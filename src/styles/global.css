@@ -1191,6 +1191,16 @@
   }
   .cli-status[data-on='true'] { background: #9df133; box-shadow: 0 0 6px rgba(157, 241, 51, 0.8); }
   .cli-title { color: #2cff4a; letter-spacing: 0.12em; }
+  /* phosphor glow on the terminal text — title + footer breathe green */
+  .cli-title,
+  .cli-foot,
+  .cli-tbtn {
+    text-shadow: 0 0 4px rgba(44, 255, 74, 0.45), 0 0 12px rgba(44, 255, 74, 0.18);
+  }
+  /* the window itself glows faintly against the void */
+  .cli-window {
+    box-shadow: 0 0 0 1px rgba(2, 10, 4, 0.9), 0 0 24px rgba(44, 255, 74, 0.12), 0 18px 50px rgba(0, 0, 0, 0.55);
+  }
   .cli-kbd {
     color: #020a04;
     background: #9df133;
@@ -1233,7 +1243,8 @@
     image-rendering: pixelated;
     display: block;
   }
-  /* CRT: scanlines + vignette + faint dot grid — CSS only, zero JS */
+  /* CRT: scanlines + vignette + faint dot grid + gentle flicker — CSS
+     only, zero JS; the flicker layer dies with reduced motion */
   .cli-crt {
     position: absolute;
     inset: 0;
@@ -1244,8 +1255,21 @@
       radial-gradient(rgba(44, 255, 74, 0.05) 1px, transparent 1px);
     background-size: auto, auto, 6px 6px;
     mix-blend-mode: normal;
+    animation: crt-flicker 4.2s steps(1, end) infinite;
   }
-  @media (prefers-reduced-motion: reduce) { .cli-crt { opacity: 0.7; } }
+  /* a CRT adjusting itself: rare, tiny brightness dips */
+  @keyframes crt-flicker {
+    0%, 91%, 94.5%, 100% { opacity: 1; }
+    92% { opacity: 0.88; }
+    93% { opacity: 0.96; }
+    94% { opacity: 0.84; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cli-crt { animation: none; }
+    .cli-title,
+    .cli-foot,
+    .cli-tbtn { text-shadow: none; }
+  }
 
   .cli-foot {
     border-top: 1px solid rgba(157, 241, 51, 0.22);
