@@ -12,6 +12,7 @@ import { lockScroll, unlockScroll } from './main';
 import { createShaftRunner } from '../games/shaft-runner';
 import { LOGICAL, calcScale } from '../games/shaft-runner/layout';
 import { registerGame } from './cli-shell';
+import { soundEnabled } from './audio';
 
 export interface InputState {
   left: boolean; right: boolean; up: boolean; down: boolean;
@@ -25,7 +26,13 @@ export interface HostContext {
   input: InputState;
   palette: string[];
   seed: number;
-  audio: { enabled: boolean };
+  /* audio flows through the ONE site bus — the engine never creates
+     an AudioContext nor connects anywhere but `out` */
+  audio: {
+    enabled: boolean;
+    ac: AudioContext | null;
+    out: GainNode | null;
+  };
   storage: { get(k: string): string | null; set(k: string, v: string): void };
   emit(evt: string, data?: Record<string, unknown>): void;
   release(): void;
@@ -220,18 +227,17 @@ function mountInScreen(sh: {
   const ctx2d = canvas.getContext('2d')!;
   fitCanvas();
 
-  const audioState = { enabled: false };
-  /* the SITE switch is the single source of truth for sound */
-  const sndBtn = document.querySelector('[data-sound-btn]');
-  const syncAudio = () => {
-    audioState.enabled = sndBtn?.getAttribute('aria-checked') === 'true';
+  /* the SITE bus is the single source of truth for sound — the engine
+     reads it live through these getters (no AudioContext of its own) */
+  const audioState = {
+    get enabled() { return soundEnabled(); },
+    get ac() { return busOrNull()?.ctx ?? null; },
+    get out() { return busOrNull()?.master ?? null; },
   };
-  if (sndBtn) {
-    const mo = new MutationObserver(syncAudio);
-    mo.observe(sndBtn, { attributes: true, attributeFilter: ['aria-checked'] });
-    cleanups.push(() => mo.disconnect());
-  }
-  syncAudio();
+  const busOrNull = () => {
+    const bus = (window as unknown as { __audioBus?: { ctx: AudioContext; master: GainNode } }).__audioBus;
+    return bus ?? null;
+  };
 
   module = createShaftRunner();
   module.mount({

@@ -82,7 +82,6 @@ export function createShaftRunner(): GameModule {
   /* measured boxes of everything drawn this frame (layout lint) */
   let meas: Array<{ n: string; x: number; y: number; w: number; h: number; band: string }> = [];
 
-  let ac: AudioContext | null = null;
   let voices = 0;
   const SFX: Record<string, [number, number, string]> = {
     shoot: [880, 0.05, 'sq'], boomS: [900, 0.15, 'no'], boomB: [300, 0.3, 'no'],
@@ -102,33 +101,37 @@ export function createShaftRunner(): GameModule {
   }
 
   function playSfx(name: string) {
-    if (!ctx?.audio.enabled) return;
+    /* ALL game audio flows through the host bus: the engine owns no
+       AudioContext and never touches a destination directly */
+    const a = ctx?.audio;
+    if (!a?.enabled || !a.ac || !a.out) return;
+    const ac2 = a.ac;
+    const out = a.out;
     try {
-      if (!ac) ac = new AudioContext();
-      if (ac.state === 'suspended') void ac.resume();
+      if (ac2.state === 'suspended') return;
       if (voices >= 8) return;
       const [f, dur, kind] = SFX[name];
       voices++;
-      const t = ac.currentTime;
-      const g = ac.createGain();
+      const t = ac2.currentTime;
+      const g = ac2.createGain();
       g.gain.setValueAtTime(0.25, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      g.connect(ac.destination);
+      g.connect(out);
       if (kind === 'sq') {
-        const o = ac.createOscillator();
+        const o = ac2.createOscillator();
         o.type = 'square';
         o.frequency.setValueAtTime(f, t);
         o.frequency.exponentialRampToValueAtTime(Math.max(30, f * 0.5), t + dur);
         o.connect(g);
         o.start(t); o.stop(t + dur);
       } else {
-        const len = Math.floor(ac.sampleRate * dur);
-        const b2 = ac.createBuffer(1, len, ac.sampleRate);
+        const len = Math.floor(ac2.sampleRate * dur);
+        const b2 = ac2.createBuffer(1, len, ac2.sampleRate);
         const d = b2.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        const src = ac.createBufferSource();
+        const src = ac2.createBufferSource();
         src.buffer = b2;
-        const lp = ac.createBiquadFilter();
+        const lp = ac2.createBiquadFilter();
         lp.type = 'lowpass'; lp.frequency.value = f * 6;
         src.connect(lp); lp.connect(g);
         src.start(t);
@@ -873,8 +876,6 @@ export function createShaftRunner(): GameModule {
       }
     },
     destroy() {
-      try { ac?.close(); } catch { /* closed */ }
-      ac = null;
       ctx = null;
       delete (window as unknown as { __game?: unknown }).__game;
     },

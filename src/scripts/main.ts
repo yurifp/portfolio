@@ -8,6 +8,7 @@ import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { initScramble, feedVelocity, currentVelocity } from './scramble';
+import { getAudioBus, setSoundEnabled, soundEnabled, initSoundState } from './audio';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -457,25 +458,27 @@ function initMenu() {
 }
 
 /* ------------------------------------------------------------------ */
-/* sound — machine-room drone (toggle) + synthesized CRT blips for
-   hover/click on [data-sfx] elements. Everything is generated in
-   code (no audio assets); SFX only sound while the switch is ON,
-   which itself only happens after a user gesture.
+/* sound — ONE bus (audio.ts): single AudioContext + master GainNode.
+   The switch persists; a persisted ON resumes on the first gesture.
+   SFX blips are synthesized and connect ONLY to the master.
 /* ------------------------------------------------------------------ */
 function initSound() {
   const btn = document.querySelector<HTMLButtonElement>('[data-sound-btn]');
   if (!btn) return;
-  let ctx: AudioContext | null = null;
-  let gain: GainNode | null = null;
-  let on = false;
   const announce = document.createElement('span');
   announce.className = 'sr-only';
   announce.setAttribute('aria-live', 'polite');
   btn.appendChild(announce);
 
-  /* short synthesized blip — square wave, fast exponential decay */
+  /* reflect the persisted state (no audio before a gesture) — the bus
+     itself exists from boot (suspended, gain 0): ONE context ever */
+  btn.setAttribute('aria-checked', String(initSoundState()));
+  getAudioBus();
+
+  /* short synthesized blip — square wave, fast decay, through master */
   const blip = (freqA: number, freqB: number, dur: number, vol: number) => {
-    if (!ctx || !on || document.documentElement.classList.contains('game-focused')) return;
+    if (!soundEnabled() || document.documentElement.classList.contains('game-focused')) return;
+    const { ctx, master } = getAudioBus();
     const t = ctx.currentTime;
     const osc = ctx.createOscillator();
     osc.type = 'square';
@@ -484,7 +487,7 @@ function initSound() {
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(master);
     osc.start(t);
     osc.stop(t + dur + 0.02);
   };
@@ -494,36 +497,30 @@ function initSound() {
     setTimeout(() => blip(620, 560, 0.06, 0.03), 45);
   };
 
-  btn.addEventListener('click', async () => {
-    if (!ctx) {
-      ctx = new AudioContext();
-      gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(ctx.destination);
-      // two detuned sines + slow LFO = quiet machine-room hum
-      for (const [f, v] of [[55, 0.5], [110.7, 0.22]] as const) {
-        const osc = ctx.createOscillator();
-        osc.frequency.value = f;
-        osc.type = 'sine';
-        const g = ctx.createGain();
-        g.gain.value = v;
-        osc.connect(g).connect(gain!);
-        osc.start();
-      }
-      const lfo = ctx.createOscillator();
-      lfo.frequency.value = 0.08;
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.value = 0.4;
-      lfo.connect(lfoGain).connect(gain.gain);
-      lfo.start();
-    }
-    await ctx.resume();
-    on = !on;
+  btn.addEventListener('click', () => {
+    const on = setSoundEnabled(!soundEnabled());
     announce.textContent = on ? 'Sound on' : 'Sound off';
-    if (on) sfxClick();
-    gain!.gain.linearRampToValueAtTime(on ? 0.045 : 0, ctx.currentTime + 0.6);
     btn.setAttribute('aria-checked', String(on));
   });
+  /* persisted ON: the context can only resume inside a gesture — the
+     first pointer/key anywhere flips it live (once) */
+  const resumeOnce = () => {
+    if (soundEnabled()) {
+      const bus = getAudioBus();
+      void bus.ctx.resume().then(() => {
+        if (soundEnabled()) {
+          const t = bus.ctx.currentTime;
+          bus.master.gain.cancelScheduledValues(t);
+          bus.master.gain.setValueAtTime(bus.master.gain.value, t);
+          bus.master.gain.linearRampToValueAtTime(0.9, t + 0.08);
+        }
+      });
+    }
+    removeEventListener('pointerdown', resumeOnce);
+    removeEventListener('keydown', resumeOnce);
+  };
+  addEventListener('pointerdown', resumeOnce, { once: false });
+  addEventListener('keydown', resumeOnce, { once: false });
 
   /* delegated SFX — one pair of listeners for the whole page */
   let hovered: Element | null = null;
