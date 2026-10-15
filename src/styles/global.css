@@ -1113,20 +1113,41 @@
   /* ---------- YF.CLI — the single CRT window in the hero ---------- */
   .cli-btn {
     display: inline-block;
-    margin-top: 1.6vh;
-    padding: 0.45rem 0.8rem;
+    margin-top: 1.8vh;
+    /* BIG: 56px desktop / 52px mobile, font ≥18px, pad-x ≥32px — px
+       units because the fluid root makes rem collapse on phones */
+    padding: 16px 34px;
+    font-size: 19px;
+    font-weight: 600;
     color: var(--color-lime);
     background: transparent;
-    border: 1px solid color-mix(in srgb, var(--color-lime) 45%, transparent);
-    clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
-    letter-spacing: 0.14em;
+    border: 1px solid color-mix(in srgb, var(--color-lime) 55%, transparent);
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    letter-spacing: 0.16em;
     text-transform: uppercase;
-    transition: background-color 0.18s ease-out, color 0.18s ease-out;
+    min-height: 56px;
+    transition: background-color 0.18s ease-out, color 0.18s ease-out, box-shadow 0.18s ease-out;
   }
   .cli-btn:hover,
   .cli-btn:focus-visible {
     background: var(--color-lime);
     color: var(--void, #070210);
+    box-shadow: 0 0 0 1px var(--color-lime), 0 0 22px color-mix(in srgb, var(--color-lime) 55%, transparent), 0 0 44px color-mix(in srgb, var(--color-lime) 25%, transparent);
+    outline: none;
+  }
+  .cli-btn:focus-visible {
+    outline: 2px solid var(--color-lime);
+    outline-offset: 3px;
+  }
+  .cli-btn:active { transform: translateY(1px); }
+  @media (max-width: 899px) {
+    .cli-btn {
+      min-height: 52px;
+      font-size: 18px;
+      padding: 12px 32px;
+      width: 100%;
+      text-align: center;
+    }
   }
 
   .cli-window {
