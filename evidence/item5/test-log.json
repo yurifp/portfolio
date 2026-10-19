@@ -1,0 +1,85 @@
+{
+ "diff": {
+  "vs": [
+   30,
+   37,
+   44,
+   52,
+   60,
+   68
+  ],
+  "drones": [
+   12,
+   16,
+   20,
+   24,
+   28,
+   32
+  ],
+  "towers": [
+   2,
+   1.8,
+   1.62,
+   1.45,
+   1.28,
+   1.12
+  ],
+  "mines": [
+   1,
+   2,
+   3,
+   3,
+   4,
+   5
+  ],
+  "monoV": true,
+  "monoDrones": true,
+  "monoTowers": true,
+  "monoMines": true,
+  "maxCombo": 4,
+  "fxSeen": {
+   "sparks": 27,
+   "popups": 4,
+   "shake": 14,
+   "flash": 10
+  }
+ },
+ "entry": {
+  "state": "gameover",
+  "score": 99,
+  "fx": {
+   "combo": 0,
+   "comboT": 0,
+   "shake": 14,
+   "flash": 10,
+   "sparks": 14,
+   "popups": 0,
+   "entry": true,
+   "entryBuf": [
+    "A",
+    "A",
+    "A"
+   ],
+   "entrySlot": 0
+  }
+ },
+ "typed": {
+  "state": "hiscores",
+  "saved": [
+   {
+    "score": 99,
+    "initials": "DCA"
+   }
+  ],
+  "stats": [
+   {
+    "score": 99,
+    "initials": "DCA"
+   }
+  ]
+ },
+ "perf": {
+  "p95": 1.7
+ },
+ "at": "2026-10-19T22:03:37.256Z"
+}

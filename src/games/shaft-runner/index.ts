@@ -13,7 +13,7 @@
   no fixed HUD inside the field; plates separate the bands.
 */
 import type { GameModule, HostContext, InputState } from '../../scripts/game-host';
-import { F35, F57, F79, SPR_SHIP, SPR_DRONE, SPR_TOWER, SPR_MINE } from './data';
+import { F35, F57, F79, SPR_SHIP, SPR_DRONE, SPR_TOWER, SPR_MINE, STAGE_ROWS } from './data';
 import { Shaft, mulberry32, stageOf, stageCfg, checkWorld } from './world';
 import { LOGICAL, BANDS, HUD, calcScale } from './layout';
 
@@ -66,8 +66,21 @@ export function createShaftRunner(): GameModule {
   let banner = 0;
   let clearT = 0; /* stage-clear interstitial ticks */
   let rowCarry = 0; /* rows since the last whole score point */
+  /* ---- game feel + arcade state ---- */
+  let combo = 0;          /* kill chain multiplier ×1..×5 */
+  let comboT = 0;         /* ticks the chain stays alive */
+  let shakeT = 0;         /* screen shake ticks */
+  let flashT = 0;         /* damage flash ticks */
+  let sparks: { x: number; y: number; vx: number; vy: number; t: number }[] = [];
+  let popups: { x: number; y: number; t: number; txt: string }[] = [];
+  /* initials entry (arcade style, arrows only) */
+  let entryActive = false;
+  let entrySlot = 0;
+  let entryBuf = ['A', 'A', 'A'];
+  const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let pendingScore = 0;
   let autopilot = true;
-  let hiscores: number[] = [];
+  let hiscores: { score: number; initials: string }[] = [];
   let runs = 0;
   let savedOk = true;
     let deathCauses: string[] = [];
@@ -101,6 +114,27 @@ export function createShaftRunner(): GameModule {
   }
 
   function playSfx(name: string) {
+    /* stage-clear arpeggio: three rising squares through the master */
+    if (name === 'clear') {
+      const a = ctx?.audio;
+      if (!a?.enabled || !a.ac || !a.out || a.ac.state === 'suspended') return;
+      try {
+        const t0 = a.ac.currentTime;
+        [523, 659, 784].forEach((f, i) => {
+          const g = a.ac!.createGain();
+          g.gain.setValueAtTime(0.22, t0 + i * 0.09);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + i * 0.09 + 0.16);
+          g.connect(a.out!);
+          const o = a.ac!.createOscillator();
+          o.type = 'square';
+          o.frequency.value = f;
+          o.connect(g);
+          o.start(t0 + i * 0.09);
+          o.stop(t0 + i * 0.09 + 0.18);
+        });
+      } catch { /* unavailable */ }
+      return;
+    }
     /* ALL game audio flows through the host bus: the engine owns no
        AudioContext and never touches a destination directly */
     const a = ctx?.audio;
@@ -152,21 +186,32 @@ export function createShaftRunner(): GameModule {
     banner = 90;
     deathCauses = [];
     nextDroneRow = 40; nextTowerRow = 200; chamberArmed = -1; clearT = 0; rowCarry = 0;
+    combo = 0; comboT = 0; shakeT = 0; flashT = 0;
+    sparks = []; popups = [];
+    entryActive = false; entrySlot = 0; entryBuf = ['A', 'A', 'A']; pendingScore = 0;
     tick = 0;
   }
 
   function loadScores() {
-    const raw = ctx!.storage.get('sr.hiscores');
-    try { hiscores = JSON.parse(raw || '[]'); if (!Array.isArray(hiscores)) hiscores = []; } catch { hiscores = []; }
+    const raw = ctx!.storage.get('sr.scores.v2');
+    try {
+      const parsed = JSON.parse(raw || '[]');
+      hiscores = Array.isArray(parsed)
+        ? parsed.filter((e: unknown) => typeof e === 'object' && e && typeof (e as { score?: unknown }).score === 'number')
+            .map((e: { score: number; initials?: string }) => ({ score: e.score, initials: (e.initials || 'YFP').slice(0, 3) }))
+            .sort((a: { score: number }, b: { score: number }) => b.score - a.score)
+            .slice(0, 5)
+        : [];
+    } catch { hiscores = []; }
     savedOk = raw !== null || ctx!.storage.get('sr.runs') !== null;
     const r = ctx!.storage.get('sr.runs');
     runs = r ? parseInt(r, 10) || 0 : 0;
   }
-  function saveScore(v: number) {
-    hiscores.push(v);
-    hiscores.sort((a, b) => b - a);
+  function saveScore(entry: { score: number; initials: string }) {
+    hiscores.push(entry);
+    hiscores.sort((a, b) => b.score - a.score);
     hiscores = hiscores.slice(0, 5);
-    ctx!.storage.set('sr.hiscores', JSON.stringify(hiscores));
+    ctx!.storage.set('sr.scores.v2', JSON.stringify(hiscores));
   }
 
   /* ---------- spawning (world units; horizon just above the field) ---------- */
@@ -262,13 +307,24 @@ export function createShaftRunner(): GameModule {
     lives--;
     deathCauses.push(cause);
     booms.push({ x: ship.x * 2, sy: ship.sy, t: 0, big: true });
+    combo = 0;
+    comboT = 0;
+    shakeT = 14;
+    flashT = 10;
+    burst(ship.x * 2, ship.sy, 14);
     playSfx('hurt');
     ctx?.emit('death', { cause, lives });
     ctx?.setActivity?.(1);
     if (lives <= 0) {
       state = 'gameover';
-      const isHi = score > 0 && (hiscores.length < 5 || score > hiscores[hiscores.length - 1]);
-      if (isHi && !autopilot) { saveScore(score); ctx?.emit('hiscore', { score }); }
+      const isHi = score > 0 && (hiscores.length < 5 || score > hiscores[hiscores.length - 1].score);
+      if (isHi && !autopilot) {
+        /* arcade initials entry BEFORE saving */
+        entryActive = true;
+        entrySlot = 0;
+        entryBuf = ['A', 'A', 'A'];
+        pendingScore = score;
+      }
       ctx?.emit('game-over', { score });
       return;
     }
@@ -277,12 +333,51 @@ export function createShaftRunner(): GameModule {
     ship = { x: (w.l + w.r) / 2, sy: SHIP_SY_MAX - 4 };
   }
 
+  /* particle burst at a field point (cells) */
+  function burst(x: number, y: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 0.6 + Math.random() * 1.8;
+      sparks.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, t: 16 + Math.floor(Math.random() * 12) });
+    }
+  }
+
+  /* one tick of the feel layer: combo window, particles, popups,
+     shake/flash decay — runs in every world-advancing state */
+  function tickFx() {
+    if (comboT > 0) {
+      comboT--;
+      if (comboT === 0) combo = 0;
+    }
+    for (const s of sparks) {
+      s.x += s.vx;
+      s.y += s.vy;
+      s.vy += 0.05;
+      s.t--;
+    }
+    sparks = sparks.filter((s) => s.t > 0);
+    for (const pu of popups) {
+      pu.y -= 0.5;
+      pu.t--;
+    }
+    popups = popups.filter((pu) => pu.t > 0);
+    if (shakeT > 0) shakeT--;
+    if (flashT > 0) flashT--;
+  }
+
   function hitEnt(e: Ent, dmg: number) {
     e.hp -= dmg;
-    if (e.hp > 0) { e.flash = 4; return; }
-    const pts = e.type === 'drone' ? 100 : e.type === 'tower' ? 250 : 150;
+    if (e.hp > 0) { e.flash = 4; playSfx('tick'); return; }
+    /* kill chain: combo grows while the window is alive (max ×5) */
+    combo = Math.min(5, combo + 1);
+    comboT = 120;
+    const base = e.type === 'drone' ? 100 : e.type === 'tower' ? 250 : 150;
+    const pts = base * combo;
     if (!autopilot) score += pts;
     booms.push({ x: e.x * 2, sy: syOf(e.y), t: 0, big: false });
+    burst(e.x * 2, syOf(e.y), 8);
+    popups.push({ x: e.x * 2, y: syOf(e.y), t: 34, txt: combo > 1 ? pts + ' X' + combo : String(pts) });
+    shakeT = Math.max(shakeT, 4);
     playSfx('boomS');
     ctx?.setActivity?.(0.8);
     if (e.type === 'mine') {
@@ -315,6 +410,35 @@ export function createShaftRunner(): GameModule {
     if (inp.esc) { live.esc = false; onEsc(); }
     if (inp.quit) { live.quit = false; if (state === 'menu') ctx!.release(); }
 
+    /* arcade initials entry: ↑↓ cycles the letter, ←→ moves the slot,
+       ENTER/SPACE confirms (all host-mapped keys) */
+    if (state === 'gameover' && entryActive) {
+      if (inp.up) {
+        live.up = false;
+        const i = ALPHA.indexOf(entryBuf[entrySlot]);
+        entryBuf[entrySlot] = ALPHA[(i + 25) % 26];
+        playSfx('tick');
+      }
+      if (inp.down) {
+        live.down = false;
+        const i = ALPHA.indexOf(entryBuf[entrySlot]);
+        entryBuf[entrySlot] = ALPHA[(i + 1) % 26];
+        playSfx('tick');
+      }
+      if (inp.left) { live.left = false; entrySlot = (entrySlot + 2) % 3; playSfx('tick'); }
+      if (inp.right) { live.right = false; entrySlot = (entrySlot + 1) % 3; playSfx('tick'); }
+      if (inp.ok || inp.fire) {
+        live.ok = false; live.fire = false;
+        entryActive = false;
+        saveScore({ score: pendingScore, initials: entryBuf.join('') });
+        ctx?.emit('hiscore', { score: pendingScore, initials: entryBuf.join('') });
+        playSfx('clear');
+        state = 'hiscores';
+        ctx?.setLabel?.('SCORES');
+      }
+      return;
+    }
+
     if (state === 'menu' || state === 'hiscores' || state === 'gameover') {
       if (inp.up || inp.down) { menuIdx ^= 1; playSfx('tick'); live.up = false; live.down = false; }
       if (inp.ok || inp.fire) {
@@ -335,8 +459,11 @@ export function createShaftRunner(): GameModule {
        shows — a beat of relief between difficulty steps */
     if (clearT > 0) {
       clearT--;
+      tickFx();
       if (clearT === 0) {
         score += 1000;
+        popups.push({ x: 108, y: 190, t: 40, txt: '+1000' });
+        playSfx('clear');
         ctx?.emit('stage-clear-end', { stage });
       }
       return;
@@ -344,6 +471,7 @@ export function createShaftRunner(): GameModule {
 
     /* play / attract */
     const dt = 1 / 60;
+    tickFx();
     if (inp.autopilot) {
       live.autopilot = false;
       inp.autopilot = false;
@@ -580,8 +708,8 @@ export function createShaftRunner(): GameModule {
     const stStr = 'ST ' + String(stage).padStart(2, '0');
     text3(stStr, HUD.top.stageLabel.x, HUD.top.stageLabel.y, 3);
     rec('stage', HUD.top.stageLabel.x, HUD.top.stageLabel.y, HUD.top.stageLabel.w, HUD.top.stageLabel.h);
-    /* combo slot (reserved: multiplier mechanic not in the engine yet) */
-    num('X1', HUD.top.comboValue.x, HUD.top.comboValue.y, 2, 2);
+    /* combo slot: the live kill-chain multiplier (×1..×5, lime when hot) */
+    num('X' + Math.max(1, combo), HUD.top.comboValue.x, HUD.top.comboValue.y, combo > 1 ? 9 : 2, 2);
     box(HUD.top.comboBar.x, HUD.top.comboBar.y, HUD.top.comboBar.x + HUD.top.comboBar.w - 1, HUD.top.comboBar.y, PAL[1]);
     rec('combo.reserved', HUD.top.comboValue.x, HUD.top.comboValue.y, 15, 13);
     const hiVal = Math.max(score, hiscores[0] || 0);
@@ -728,17 +856,39 @@ export function createShaftRunner(): GameModule {
         centerText5('STAGE CLEAR', 160, a ? 4 : 3);
         centerText3('+1000 BONUS', 176, 3);
       }
+      /* ---- game feel layer: particles, popups, damage flash ---- */
+      for (const s of sparks) {
+        const x = Math.round(s.x), y = Math.round(s.y);
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        buf[y * W + x] = s.t > 8 ? 4 : 3;
+      }
+      for (const pu of popups) {
+        const y = Math.round(pu.y);
+        if (y < FT || y > FB) continue;
+        text3(pu.txt, Math.max(4, Math.min(W - 40, Math.round(pu.x - pu.txt.length * 2))), y, pu.t > 24 ? 4 : 3);
+      }
+      if (flashT > 0) {
+        /* damage flash: lime wash fading over the field */
+        const a = flashT / 10;
+        for (let y = FT; y < FB; y += 2) {
+          for (let x = (y >> 1) % 2; x < W; x += 2) {
+            if (Math.random() < a * 0.5) buf[y * W + x] = 9;
+          }
+        }
+      }
     }
     /* ===== screens (plates over the darkened demo) ===== */
     if (state === 'attract') {
       dimField();
-      plate(56, 60, 159, 138);
+      plate(56, 60, 159, 150);
       centerText5('SHAFT', 72, 4, 2);
       centerText5('RUNNER', 88, 3, 2);
       if ((tick >> 4) % 2 === 0) centerText5('PRESS ANY KEY', 118, 9);
+      text3('P AUTOPILOT · Q TERMINAL', 46, 132, 3);
+      text3('A YF GAME — 2026', 60, 142, 2);
     } else if (state === 'menu') {
       dimField();
-      plate(38, 44, 177, 250);
+      plate(38, 44, 177, 254);
       centerText5('SHAFT', 56, 4, 2);
       centerText5('RUNNER', 74, 3, 2);
       const items = ['START NEW RUN', 'HIGH SCORES'];
@@ -752,28 +902,46 @@ export function createShaftRunner(): GameModule {
       text3('ARROWS SELECT', 12, 200, 3); rec('menu.help1', 12, 200, textW('ARROWS SELECT', 1), 7);
       text3('SPACE OK', 12, 210, 3); rec('menu.help2', 12, 210, textW('SPACE OK', 1), 7);
       text3('P AUTOPILOT', 132, 200, 3); rec('menu.help3', 132, 200, textW('P AUTOPILOT', 1), 7);
-      text3('CREDIT 01', 132, 210, 3); rec('menu.help4', 132, 210, textW('CREDIT 01', 1), 7);
-      text3('Q BACK TO TERMINAL', 40, 226, 3); rec('menu.q', 40, 226, textW('Q BACK TO TERMINAL', 1), 7);
+      text3('Q TERMINAL', 132, 210, 3); rec('menu.help4', 132, 210, textW('Q TERMINAL', 1), 7);
+      text3('DESIGN+CODE YF · SOUND WEBAUDIO · 2026', 18, 240, 2); rec('menu.credit', 18, 240, textW('DESIGN+CODE YF · SOUND WEBAUDIO · 2026', 1), 7);
+      text3('HI ' + String(hiscores[0] ? hiscores[0].score : 0).padStart(6, '0') + ' ' + (hiscores[0] ? hiscores[0].initials : '---'), 62, 96, 3);
     } else if (state === 'hiscores') {
       dimField();
-      plate(48, 60, 167, 200);
+      plate(48, 60, 167, 204);
       centerText5('HIGH SCORES', 72, 3);
+      text3('RK', 62, 90, 2); text3('NAME', 92, 90, 2); text3('SCORE', 150, 90, 2);
       hiscores.slice(0, 5).forEach((v, i) => {
-        const t = String(i + 1) + ' ' + String(v).padStart(6, '0');
-        const w = textW(t, 1);
-        text3(t, Math.round((W - w) / 2), 96 + i * 14, i === 0 ? 4 : 3);
-        rec('hiscore.' + i, Math.round((W - w) / 2), 96 + i * 14, w, 7);
+        const y = 102 + i * 14;
+        text3(String(i + 1), 64, y, i === 0 ? 4 : 3);
+        text3(v.initials, 96, y, i === 0 ? 9 : 3);
+        text3(String(v.score).padStart(6, '0'), 146, y, i === 0 ? 4 : 3);
+        rec('hiscore.' + i, 62, y, 110, 7);
       });
       if (!savedOk) centerText5('SCORES NOT SAVED', 170, 3);
       centerText5('SPACE BACK', 186, 3);
     } else if (state === 'gameover') {
       dimField();
-      plate(40, 100, 175, 230);
+      plate(40, 100, 175, entryActive ? 244 : 230);
       centerText5('GAME OVER', 116, 4);
       centerNum(String(score).padStart(6, '0'), 140, 4);
-      if (score > 0 && hiscores.includes(score) && !autopilot && (tick >> 3) % 2 === 0) centerText5('NEW HIGH SCORE', 160, 9);
-      centerText5('SPACE RETRY', 186, 3);
-      centerText5('ESC EXIT', 200, 3);
+      if (entryActive) {
+        if ((tick >> 3) % 2 === 0) centerText5('NEW HIGH SCORE', 160, 9);
+        centerText5('ENTER YOUR INITIALS', 172, 3);
+        /* three letter slots, active one boxed */
+        for (let s = 0; s < 3; s++) {
+          const x = 96 + s * 12;
+          const sel = s === entrySlot;
+          if (sel) box(x - 2, 184, x + 8, 196, (tick >> 3) % 2 === 0 ? 9 : 3);
+          text5(entryBuf[s], x, 186, sel ? BG : 4);
+          rec('entry.' + s, x, 186, 7, 9);
+        }
+        text3('ARROWS LETTER · SPACE OK', 60, 210, 3);
+        rec('entry.help', 60, 210, textW('ARROWS LETTER · SPACE OK', 1), 7);
+      } else {
+        if (score > 0 && hiscores.some((h) => h.score === score) && !autopilot && (tick >> 3) % 2 === 0) centerText5('NEW HIGH SCORE', 160, 9);
+        centerText5('SPACE RETRY', 186, 3);
+        centerText5('ESC EXIT', 200, 3);
+      }
     } else if (state === 'pause') {
       plate(58, 150, 157, 220);
       centerText5('PAUSED', 164, 4);
@@ -797,11 +965,14 @@ export function createShaftRunner(): GameModule {
     c.imageSmoothingEnabled = false;
     const sc = ctx!.scale;
     c.clearRect(0, 0, W * sc, H * sc);
-    c.drawImage(off as unknown as CanvasImageSource, 0, 0, W, H, 0, 0, W * sc, H * sc);
+    /* screen shake: integer-cell jitter while shakeT decays */
+    const shx = shakeT > 0 ? Math.round((Math.random() * 2 - 1) * Math.min(3, shakeT * 0.4)) * sc : 0;
+    const shy = shakeT > 0 ? Math.round((Math.random() * 2 - 1) * Math.min(3, shakeT * 0.4)) * sc : 0;
+    c.drawImage(off as unknown as CanvasImageSource, 0, 0, W, H, shx, shy, W * sc, H * sc);
     if (sc >= 4) {
       c.fillStyle = GAME_PAL[0];
-      for (let x = 1; x < W; x++) c.fillRect(x * sc, 0, 1, H * sc);
-      for (let y = 1; y < H; y++) c.fillRect(0, y * sc, W * sc, 1);
+      for (let x = 1; x < W; x++) c.fillRect(x * sc + shx, 0 + shy, 1, H * sc);
+      for (let y = 1; y < H; y++) c.fillRect(0 + shx, y * sc + shy, W * sc, 1);
     }
   }
 
@@ -821,6 +992,7 @@ export function createShaftRunner(): GameModule {
     get score() { return score; },
     get lives() { return lives; },
     get stage() { return stage; },
+    get combo() { return combo; },
     get bombs() { return bombs; },
     get ship() { return { x: +ship.x.toFixed(2), y: +ship.sy.toFixed(1) }; },
     entities: () => ents.map((e) => ({ type: e.type, x: +e.x.toFixed(1), y: +e.y.toFixed(1), sy: +syOf(e.y).toFixed(1), hp: e.hp })),
@@ -835,10 +1007,14 @@ export function createShaftRunner(): GameModule {
     },
     reset: (s: number) => resetRun(s & 0xffff),
     start: (s: number) => { resetRun(s & 0xffff); autopilot = false; state = 'play'; },
+    /* test-only: jump the film to a stage (regenerates the world row
+       window around the new scroll — same as scrolling there) */
+    warp: (n: number) => { scroll = (Math.max(1, n) - 1) * STAGE_ROWS + 20; },
     font5: (t: string) => t.toUpperCase().split('').map((ch) => F57[ch] || F57[' ']),
     font3: (t: string) => t.toUpperCase().split('').map((ch) => F35[ch] || F35[' ']),
     frame: () => buf.slice(),
     stats: () => ({ runs, hiscores: [...hiscores], savedOk, deaths: [...deathCauses] }),
+    fx: () => ({ combo, comboT, shake: shakeT, flash: flashT, sparks: sparks.length, popups: popups.length, entry: entryActive, entryBuf: [...entryBuf], entrySlot }),
     checkWorld: (seeds: number, rows: number) => checkWorld(seeds, rows),
     cfg: () => { const c = stageCfg(stage); return { v: c.v, gapBase: c.gapBase, dronesMin: c.dronesMin, towerIv: c.towerIv, minesChamber: c.minesChamber }; },
     cfgFor: (n: number) => { const c = stageCfg(Math.min(6, Math.max(1, n))); return { v: c.v, gapBase: c.gapBase, dronesMin: c.dronesMin, towerIv: c.towerIv, minesChamber: c.minesChamber }; },

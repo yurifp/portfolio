@@ -300,9 +300,9 @@ export function mountCli() {
 
   function hiText(): string {
     try {
-      const raw = localStorage.getItem('sr.hiscores');
+      const raw = localStorage.getItem('sr.scores.v2');
       const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) && arr.length ? String(arr[0]) : '0';
+      return Array.isArray(arr) && arr[0] ? String(arr[0].score ?? 0) : '0';
     } catch { return '0'; }
   }
 
