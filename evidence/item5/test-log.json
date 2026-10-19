@@ -38,7 +38,7 @@
   "monoMines": true,
   "maxCombo": 4,
   "fxSeen": {
-   "sparks": 27,
+   "sparks": 29,
    "popups": 4,
    "shake": 14,
    "flash": 10
@@ -79,7 +79,7 @@
   ]
  },
  "perf": {
-  "p95": 1.7
+  "p95": 1.5
  },
- "at": "2026-10-19T22:03:37.256Z"
+ "at": "2026-10-19T22:12:33.844Z"
 }
