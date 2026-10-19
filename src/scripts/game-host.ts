@@ -133,10 +133,11 @@ function installCapture() {
 function fitCanvas() {
   if (!canvas || !screenEl || !winEl) return;
   const dpr = Math.min(devicePixelRatio || 1, 3);
-  /* fit INSIDE the viewport: the game canvas may not push the window
-     past the screen — budget for titlebar + footer + breathing room */
+  /* window mode: budget for titlebar + footer + breathing room.
+     Fullscreen: the screen element IS the available box. */
+  const fs = document.fullscreenElement === winEl;
   const availW = screenEl.clientWidth * dpr;
-  const availH = Math.max(220, (innerHeight - 150)) * dpr;
+  const availH = (fs ? screenEl.clientHeight : Math.max(220, innerHeight - 150)) * dpr;
   const s = calcScale(availW, availH);
   canvas.width = LOGICAL.w * s;
   canvas.height = LOGICAL.h * s;
@@ -144,12 +145,14 @@ function fitCanvas() {
   canvas.style.height = canvas.height / dpr + 'px';
   lastW = canvas.width;
   lastH = canvas.height;
-  /* the game is the tallest mode: re-anchor the window so the WHOLE
-     chrome fits the viewport (dragged positions included) */
-  const r = winEl.getBoundingClientRect();
-  if (r.top < 8 || r.top + r.height > innerHeight - 8) {
-    winEl.style.bottom = 'auto';
-    winEl.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, 48)) + 'px';
+  if (!fs) {
+    /* the game is the tallest mode: re-anchor the window so the WHOLE
+       chrome fits the viewport (dragged positions included) */
+    const r = winEl.getBoundingClientRect();
+    if (r.top < 8 || r.top + r.height > innerHeight - 8) {
+      winEl.style.bottom = 'auto';
+      winEl.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, 48)) + 'px';
+    }
   }
 }
 
@@ -288,15 +291,22 @@ function mountInScreen(sh: {
   cleanups.push(() => removeEventListener('keydown', onQuit));
 
   /* pause + clear input on hidden; re-fit on resize, pause only if the
-     canvas actually changed size (mobile URL bar resizes don't pause) */
+     canvas actually changed size (mobile URL bar resizes don't pause);
+     fullscreen transitions refit WITHOUT pausing (intentional change) */
   const onVis = () => { if (document.hidden) { clearInput(); if (focused) { module?.setMode('paused'); setFoot(HINTS.pause); } } };
   document.addEventListener('visibilitychange', onVis);
   cleanups.push(() => document.removeEventListener('visibilitychange', onVis));
+  const onFsChange = () => requestAnimationFrame(() => fitCanvas());
+  document.addEventListener('fullscreenchange', onFsChange);
+  cleanups.push(() => document.removeEventListener('fullscreenchange', onFsChange));
+  /* the shell's ResizeObserver pings this hook (drag/resize/fullscreen) */
+  (window as unknown as { __cliRefit?: () => void }).__cliRefit = () => requestAnimationFrame(() => fitCanvas());
+  cleanups.push(() => { delete (window as unknown as { __cliRefit?: () => void }).__cliRefit; });
   const onResize = () => {
     requestAnimationFrame(() => {
       if (!canvas) return;
       fitCanvas();
-      if (focused && (canvas.width !== lastW || canvas.height !== lastH)) {
+      if (focused && !document.fullscreenElement && (canvas.width !== lastW || canvas.height !== lastH)) {
         module?.setMode('paused');
         setFoot(HINTS.pause);
       }

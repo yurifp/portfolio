@@ -1164,7 +1164,8 @@
     flex-direction: column;
     font-family: var(--font-mono, monospace);
   }
-  .cli-window.is-fs {
+  .cli-window.is-fs,
+  .cli-window:fullscreen {
     left: var(--gutter) !important;
     top: var(--gutter) !important;
     right: var(--gutter) !important;
@@ -1172,9 +1173,19 @@
     width: auto;
     height: auto;
   }
+  /* in fullscreen the game canvas centers in the screen area */
+  .cli-window.is-fs .cli-screen,
+  .cli-window:fullscreen .cli-screen {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    flex: 1;
+  }
   .cli-window.is-dragging { user-select: none; }
 
   .cli-titlebar {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.6rem;
@@ -1201,11 +1212,18 @@
   .cli-window {
     box-shadow: 0 0 0 1px rgba(2, 10, 4, 0.9), 0 0 24px rgba(44, 255, 74, 0.12), 0 18px 50px rgba(0, 0, 0, 0.55);
   }
+  /* KBD badge lives in an ABSOLUTE slot — showing/hiding capture never
+     changes the titlebar height (the window restores exactly) */
   .cli-kbd {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
     color: #020a04;
     background: #9df133;
-    padding: 1px 5px;
+    padding: 1px 6px;
     letter-spacing: 0.1em;
+    white-space: nowrap;
   }
   .cli-spacer { flex: 1; }
   .cli-tbtn {

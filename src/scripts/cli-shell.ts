@@ -358,14 +358,31 @@ export function mountCli() {
 
   const fsBtn = win.querySelector<HTMLButtonElement>('[data-cli-fs]')!;
   fsBtn.addEventListener('click', () => {
-    shell!.fs = !shell!.fs;
-    win.classList.toggle('is-fs', shell!.fs);
-    fsBtn.setAttribute('aria-pressed', String(shell!.fs));
-    if (shell!.fs) {
-      win.style.left = win.style.top = win.style.right = win.style.bottom = '';
-      shell!.dragged = false;
+    /* REAL fullscreen: the terminal container itself goes fullscreen
+       (titlebar + screen + footer stay visible); ESC is native. */
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void win.requestFullscreen?.().catch(() => {
+        /* denied (iframe policy…): fall back to the in-page maximized state */
+        shell!.fs = !shell!.fs;
+        win.classList.toggle('is-fs', shell!.fs);
+        fsBtn.setAttribute('aria-pressed', String(shell!.fs));
+      });
     }
   });
+  const syncFs = () => {
+    const on = document.fullscreenElement === win;
+    shell!.fs = on;
+    win.classList.toggle('is-fs', on);
+    fsBtn.setAttribute('aria-pressed', String(on));
+  };
+  document.addEventListener('fullscreenchange', syncFs);
+  /* when the container box changes (fs enter/exit, resize), the game
+       canvas re-fits — the host owns fitCanvas, ping it via a hook */
+  new ResizeObserver(() => {
+    (window as unknown as { __cliRefit?: () => void }).__cliRefit?.();
+  }).observe(win);
 
   /* resize handle — width/height live on the window (min/max clamped) */
   const rz = win.querySelector<HTMLElement>('[data-cli-resize]')!;
