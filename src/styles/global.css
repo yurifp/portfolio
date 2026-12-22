@@ -1754,15 +1754,18 @@
      Paint tokens are LITERAL (computed once, no runtime color-mix):
      the var(--lime) chain resolved EMPTY and left cards transparent.
      fill = lime×0.84, stroke = lime×0.70, line = lime×0.88 (ink-mixed) */
+  .lime-stage,
+  .lime-xp {
+    --lime-ink: #070210;
+    --lime-card-fill: #7ec129;   /* lime×0.80, lum ratio ~0.80 */
+    --lime-card-stroke: #639a20; /* lime×0.64 */
+    --lime-col-line: #8ad42d;    /* rgb(138,212,45) */
+  }
   .lime-stage {
     /* positioned here, not by a utility class, so the stacked page can
        put it back in flow (utilities sit in a later layer and would win) */
     position: absolute;
     inset: 0;
-    --lime-ink: #070210;
-    --lime-card-fill: #7ec129;   /* lime×0.80, lum ratio ~0.80 */
-    --lime-card-stroke: #639a20; /* lime×0.64 */
-    --lime-col-line: #8ad42d;    /* rgb(138,212,45) */
     isolation: isolate;
   }
   .lime-lines {
@@ -1850,7 +1853,9 @@
     align-items: baseline;
   }
   /* at rest the number reads as one word: tight glyphs, suffix near */
-  .lime-number.lime-settled .odo-digit { width: auto; }
+  .lime-number.lime-settled { font-variant-numeric: proportional-nums; }
+  .lime-number.lime-settled .odo-digit__col { transition: none; }
+  .lime-number.lime-settled .odo-digit__col span:not(.is-final) { display: none; }
   .lime-suffix { font-size: inherit; margin-left: 0.04em; }
   .lime-dither {
     align-self: flex-start;
@@ -1900,8 +1905,7 @@
      band — stats 2×2 first, stacks 3×4 after (no checkerboard) */
   @media (max-width: 1199px) {
     .lime-grid {
-      top: auto;
-      bottom: auto;
+      inset: auto;
       position: relative;
       height: auto;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1913,27 +1917,48 @@
     .lime-lines { display: none; }
     .lime-dither { height: clamp(44px, 8vh, 90px) !important; }
   }
+  /* phone: two columns, so the labels fit their cards */
+  @media (max-width: 700px) {
+    .lime-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+    .lime-label { letter-spacing: 0.12em; }
+  }
 
   /* ---------- WORK EXPERIENCE on lime (the beat after the takeover) ----------
      One wide lime card per job (same stroke + chamfer as the grid's
      cards): years | role over its line | company as the card label.
      CSS base = the composed state (static page / if the film fails);
      experience.ts scrubs it in and out in the film. */
-  .lime-xp { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: var(--lime-ink); }
+  /* its own layer: a sibling of the stage, z above the LED wall (z 1) so
+     it rides the takeover sweep. THE FRAME (part 1 only): a centered box
+     with room at the sides — 86% of the screen, never wider than 1640px;
+     type and chamfers scale with the frame (--lu = 1% of it) */
+  .lime-xp {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    color: var(--lime-ink);
+    --lime-w: min(86vw, 1640px, 100vw - 2 * (var(--gutter) + var(--rail-lane)));
+    --lime-h: min(83vh, var(--lime-w) * 0.55);
+    --lu: calc(var(--lime-w) / 100);
+    --card-pad: clamp(9px, calc(var(--lu) * 0.8), 18px);
+    --chamfer-notch: clamp(7px, calc(var(--lu) * 0.55), 12px);
+    --chamfer-cut: clamp(9px, calc(var(--lu) * 0.62), 14px);
+  }
   .lime-xp__view {
     position: absolute;
-    top: 11vh;
-    bottom: 6vh;
-    left: var(--gutter);
-    right: calc(var(--gutter) + var(--rail-lane));
+    inset: 11vh 0 6vh;
+    width: var(--lime-w); /* the lime grid's frame */
+    height: var(--lime-h);
+    margin: auto;
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
     align-items: center;
   }
-  .lime-xp__head { grid-column: 1 / 3; padding-right: 2.4vw; will-change: transform; }
+  .lime-xp__head { grid-column: 1 / 3; padding-right: calc(var(--lu) * 2.6); will-change: transform; }
   .lime-xp__eyebrow {
     margin: 0 0 1.4vh;
-    font: 700 clamp(11px, 0.75vw, 21px) / 1.25 var(--font-mono);
+    font: 700 clamp(11px, calc(var(--lu) * 0.87), 18px) / 1.25 var(--font-mono);
     letter-spacing: 0.16em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -1941,7 +1966,7 @@
   .lime-xp__title {
     margin: 0;
     font-weight: 600;
-    font-size: clamp(40px, min(4.4vw, 9.4vh), 124px);
+    font-size: clamp(40px, min(calc(var(--lu) * 5), 9.4vh), 108px);
     line-height: 0.88;
     letter-spacing: -0.01em;
     text-transform: uppercase;
@@ -1955,18 +1980,18 @@
     margin: var(--card-stroke);
     display: grid;
     /* fixed outer tracks: every card's role starts at the same x */
-    grid-template-columns: clamp(118px, 11vw, 270px) minmax(0, 1fr) clamp(118px, 10vw, 250px);
+    grid-template-columns: clamp(110px, calc(var(--lu) * 12), 220px) minmax(0, 1fr) clamp(110px, calc(var(--lu) * 11), 210px);
     grid-template-areas: 'years role org' 'years desc desc';
-    column-gap: clamp(14px, 1.6vw, 44px);
+    column-gap: clamp(14px, calc(var(--lu) * 1.8), 36px);
     row-gap: clamp(4px, 0.7vh, 10px);
     align-items: start;
-    padding: clamp(12px, 1.15vw, 28px) clamp(14px, 1.3vw, 32px) clamp(13px, 1.25vw, 30px) calc(var(--chamfer-notch) + clamp(12px, 1vw, 26px));
+    padding: clamp(12px, calc(var(--lu) * 1.3), 24px) clamp(14px, calc(var(--lu) * 1.5), 28px) clamp(13px, calc(var(--lu) * 1.4), 26px) calc(var(--chamfer-notch) + clamp(12px, calc(var(--lu) * 1.15), 22px));
   }
   .lime-xp__fill p { margin: 0; }
   .lime-xp__years {
     grid-area: years;
     padding-top: 0.45em;
-    font: 500 clamp(12px, 0.85vw, 20px) / 1.2 var(--font-mono);
+    font: 500 clamp(12px, calc(var(--lu) * 0.95), 18px) / 1.2 var(--font-mono);
     letter-spacing: 0.06em;
     white-space: nowrap;
     opacity: 0.74;
@@ -1974,7 +1999,7 @@
   .lime-xp__role {
     grid-area: role;
     font-weight: 600;
-    font-size: clamp(22px, 1.9vw, 46px);
+    font-size: clamp(22px, calc(var(--lu) * 2.1), 40px);
     line-height: 1;
     white-space: nowrap;
   }
@@ -1982,7 +2007,7 @@
     grid-area: org;
     justify-self: end;
     padding-top: 0.35em;
-    font: 700 clamp(11px, 0.75vw, 21px) / 1.25 var(--font-mono);
+    font: 700 clamp(11px, calc(var(--lu) * 0.87), 18px) / 1.25 var(--font-mono);
     letter-spacing: 0.16em;
     text-transform: uppercase;
     white-space: nowrap;
@@ -1990,7 +2015,7 @@
   .lime-xp__desc {
     grid-area: desc;
     max-width: 62ch;
-    font: 400 clamp(13px, 0.95vw, 21px) / 1.45 var(--font-sans);
+    font: 400 clamp(13px, calc(var(--lu) * 1.08), 19px) / 1.45 var(--font-sans);
     opacity: 0.86;
     will-change: transform, clip-path;
   }
@@ -2006,7 +2031,16 @@
   }
   /* narrower screens: the header on top, cards full width */
   @media (max-width: 1199px) {
-    .lime-xp__view { grid-template-columns: minmax(0, 1fr); align-content: center; row-gap: 3vh; }
+    .lime-xp__view {
+      width: auto;
+      height: auto;
+      left: var(--gutter);
+      right: calc(var(--gutter) + var(--rail-lane));
+      margin: 0;
+      grid-template-columns: minmax(0, 1fr);
+      align-content: center;
+      row-gap: 3vh;
+    }
     .lime-xp__head,
     .lime-xp__list { grid-column: 1 / -1; }
   }
@@ -2021,7 +2055,11 @@
   .flip-stage[data-static] .lime-stage { position: relative; }
   .flip-stage[data-static] .lime-xp,
   .flip-stage[data-static] .lime-xp__view { position: relative; inset: auto; }
-  .flip-stage[data-static] .lime-xp__view { padding: calc(var(--gutter) * 2) calc(var(--gutter) + var(--rail-lane)) var(--gutter) var(--gutter); }
+  .flip-stage[data-static] .lime-xp { background: #9df133; }
+  .flip-stage[data-static] .lime-xp__view { height: auto; margin: 0 auto; padding-block: calc(var(--gutter) * 2) var(--gutter); }
+  @media (max-width: 1199px) {
+    .flip-stage[data-static] .lime-xp__view { padding: calc(var(--gutter) * 2) calc(var(--gutter) + var(--rail-lane)) var(--gutter) var(--gutter); }
+  }
   @media (min-width: 1200px) {
     .flip-stage[data-static] .lime-grid { position: relative; inset: auto; height: 86vh; margin: 2vh calc(var(--gutter) + var(--rail-lane)) 6vh var(--gutter); }
   }
@@ -2055,42 +2093,155 @@
     z-index: 2;
   }
 
-  /* dashed connector lines between scattered cards */
-  .connector {
+  /* SNAPSHOTS gallery (Snapshots.astro + scripts/gallery.ts) — the stage
+     clips (never scrolls: focusing an off-screen card must not shift it) */
+  /* height here, not as a utility: utilities sit in a later layer and
+     would beat the no-film height: auto below */
+  .snap-stage { overflow: clip; height: 100vh; }
+  .snap-head { position: absolute; top: 13%; left: 0; right: 0; }
+  .gal {
+    --gal-w: min(clamp(280px, 30vw, 620px), 60vh);
+    --gal-gap: clamp(20px, 2.4vw, 56px);
     position: absolute;
-    pointer-events: none;
-    opacity: 0.5;
+    left: 0;
+    right: 0;
+    top: 31%;
+    bottom: 0;
+    z-index: 10;
   }
-
-  /* flipbook stage cards */
-  .snap-card {
-    will-change: transform, opacity;
-    backface-visibility: hidden;
+  .gal__track {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--gal-gap);
+    width: max-content;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    will-change: transform;
   }
+  .gal-card { width: var(--gal-w); flex: none; color: #070210; }
+  .gal-card__frame {
+    position: relative;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    background: #070210;
+    border: 1px solid rgba(7, 2, 16, 0.85);
+  }
+  .gal-card__img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+  }
+  .gal-card__dot { image-rendering: pixelated; }
+  .gal-card__term {
+    margin: 0;
+    padding: calc(var(--gal-w) * 0.06);
+    height: 100%;
+    font-family: 'DM Mono', monospace;
+    font-size: clamp(11px, calc(var(--gal-w) * 0.03), 18px);
+    line-height: 1.7;
+    color: #9df133;
+    white-space: pre-wrap;
+    overflow: hidden;
+  }
+  .gal-card__term.is-typing::after {
+    content: '';
+    display: inline-block;
+    width: 0.6em;
+    height: 1.1em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background: #9df133;
+  }
+  .gal-card__no {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    padding: 0.1rem 0.4rem;
+    background: #9df133;
+    color: #070210;
+    font-weight: 500;
+  }
+  .gal-card__body { padding-top: 0.9rem; display: grid; gap: 0.4rem; }
+  .gal-card__title {
+    margin: 0;
+    font-size: clamp(22px, calc(var(--gal-w) * 0.068), 40px);
+    font-weight: 600;
+    line-height: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.01em;
+  }
+  .gal-card__meta { margin: 0; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(7, 2, 16, 0.7); }
+  .gal-card__line {
+    margin: 0;
+    font-size: clamp(13px, calc(var(--gal-w) * 0.033), 18px);
+    line-height: 1.4;
+    min-height: 2.8em;
+  }
+  .gal-card__links { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.2rem; }
+  .gal-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 0.75rem;
+    border: 1px solid #070210;
+    color: #070210;
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 0.2s, color 0.2s;
+  }
+  .gal-btn:hover, .gal-btn:focus-visible { background: #070210; color: #9df133; }
+  .gal__progress {
+    position: absolute;
+    left: 1.6rem;
+    right: calc(var(--gutter) + var(--rail-lane));
+    bottom: 5vh;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+  .gal__rail { flex: 1; height: 2px; background: rgba(7, 2, 16, 0.2); }
+  .gal__bar { display: block; height: 100%; background: #070210; transform-origin: left; transform: scaleX(0); }
+  .gal__count { color: #070210; font-weight: 500; }
 
-  /* below 700px the flipbook becomes a stacked column (no pin) */
+  /* no film (phone, reduced motion): the stage flows, the row swipes */
+  .flip-stage[data-static] .snap-stage {
+    height: auto;
+    padding: 5rem 0 3rem;
+    /* no film to paint the lime field: the section carries it */
+    background: #9df133;
+    color: #070210;
+    --ink-now: #070210;
+  }
+  .flip-stage[data-static] .snap-head h2 { color: #070210; }
+  .flip-stage[data-static] .snap-head { position: relative; top: auto; }
+  .flip-stage[data-static] .gal { position: relative; top: auto; bottom: auto; margin-top: 2.5rem; }
+  .flip-stage[data-static] .gal__track {
+    width: auto;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    padding: 0 1.6rem 0.5rem;
+    scroll-padding-inline: 1.6rem;
+    scrollbar-width: none;
+    transform: none;
+  }
+  .flip-stage[data-static] .gal__track::-webkit-scrollbar { display: none; }
+  /* with a mouse (desktop, reduced motion) a vertical wheel scrolls the
+     page, not the row: show a thin native scrollbar to drag */
+  @media (pointer: fine) {
+    .flip-stage[data-static] .gal__track { scrollbar-width: thin; scrollbar-color: #070210 transparent; padding-bottom: 0.9rem; }
+  }
+  .flip-stage[data-static] .gal-card { scroll-snap-align: center; }
+  .flip-stage[data-static] .gal-card__dot { display: none; }
+  .flip-stage[data-static] .gal__progress { position: relative; left: auto; right: auto; bottom: auto; margin: 1.5rem 1.6rem 0; }
   @media (max-width: 700px) {
-    [data-art-stage] {
-      height: auto !important;
-      display: flex;
-      flex-direction: column;
-      gap: 1.3rem;
-      padding: 5rem 1.6rem 2.5rem;
-      overflow: visible;
-    }
-    [data-art-stage] > svg { display: none; }
-    [data-art-stage] > div { position: static !important; padding: 0 !important; }
-    [data-art-stage] [data-snap-label] { position: static; }
-    .snap-card {
-      position: relative !important;
-      inset: auto !important;
-      width: 100% !important;
-      height: auto !important;
-      aspect-ratio: 4 / 3;
-      opacity: 1 !important;
-      transform: none !important;
-    }
+    .gal { --gal-w: min(78vw, 420px); }
   }
+
 
   /* nav link underline */
   .nav-link { position: relative; }

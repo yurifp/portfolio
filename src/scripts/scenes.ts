@@ -11,18 +11,32 @@
   their exact px/vh durations — scenes merely shift along the track.
   Adding a page = one entry here (+vh), nothing else.
 */
-/* the work-experience beat: XP_VH inserted into the lime scene right
-   after the takeover (legacy 0.135). The lime band grows by XP_SHIFT
-   legacy units, so 1 legacy unit stays 1100vh: everything after the
-   beat runs at the same pace, shifted by XP_SHIFT (flipbook LX). */
-export const XP_VH = 80;
-export const XP_SHIFT = XP_VH / 1100;
+import { GALLERY } from '../data/gallery';
+
+/* SNAPSHOTS gallery (data/gallery.ts): the scene grows with the list.
+   The heading owns the first GAL_IN of the scene, the gallery clock runs
+   GAL_IN → GAL_OUT, the rest is the hand-off to WORKED AT. */
+export const GAL_IN = 0.16;
+export const GAL_OUT = 0.84;
+export function snapVh(n: number): number {
+  return 140 + 42 * n;
+}
+
+/* the work-experience beat RIDES the lime takeover: it starts while the
+   sweep is still landing (XP_AT, a legacy lime position inside the sweep
+   L 0.12 → 0.135) and lasts XP_VH. The lime grid only waits for the
+   beat's tail: its lines draw under the beat's exit (at 80% of it), its
+   first card comes after. The lime band grows by XP_SHIFT legacy units
+   (1 legacy unit stays 1100vh), everything after shifts by it (flipbook LX). */
+export const XP_AT = 0.127;
+export const XP_VH = 36;
+export const XP_SHIFT = XP_AT + (XP_VH * 0.8) / 1100 - 0.135;
 
 export const SCENES = [
   { id: 'hero', vh: 132 },   // was 12% of 1100vh
   { id: 'led', vh: 450 },    // rain + the career timeline 2017 → now (2017–2020 time-skipped ×12): boot, travel, pull-back (timeline.ts TL_*)
-  { id: 'lime', vh: 198 + XP_VH }, // was 18% · + the work-experience beat right after the takeover
-  { id: 'snap', vh: 467.5 }, // was 42.5%
+  { id: 'lime', vh: 198 + XP_SHIFT * 1100 }, // was 18% · + the tail of the work-experience beat
+  { id: 'snap', vh: snapVh(GALLERY.length) }, // was 467.5 (42.5%) · grows with the gallery list
   { id: 'work', vh: 231 },   // was 21%
   { id: 'foot', vh: 71.5 },  // was 6.5%
 ] as const;

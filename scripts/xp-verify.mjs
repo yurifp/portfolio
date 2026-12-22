@@ -1,7 +1,9 @@
-/* Work experience on lime — node scripts/xp-verify.mjs [baseURL]
+/* The lime scene — node scripts/xp-verify.mjs [baseURL]
    Right after the lime takeover, a short beat lists each job (years,
    role, company, one line). It boots in like the terminal, holds, and
-   leaves before the lime grid; the scroll drives it both ways. */
+   leaves before the lime grid; the scroll drives it both ways. Both sit
+   in one centered frame with room at the sides (never edge to edge on a
+   wide screen); the stack icons are whole and the numbers settle tight. */
 import { chromium } from 'playwright';
 const URL = process.argv.find((a) => a.startsWith('http')) || 'http://localhost:4321/';
 const results = [];
@@ -95,10 +97,85 @@ async function film(b) {
   }
   note('X8 the lime grid still composes after the beat', !!g && g.cards === 14 && g.open === 14 && g.lit === 14 && g.xp === 'hidden' && g.theme === 'lime', JSON.stringify(g));
 
+  /* every stack logo drawn whole, centered in its canvas (not a corner of it) */
+  const icons = await p.evaluate(() => [...document.querySelectorAll('[data-dither-icon]')].map((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return { id: c.dataset.ditherIcon, cx: (x0 + x1) / 2 / c.width, cy: (y0 + y1) / 2 / c.height, span: Math.max(x1 - x0, y1 - y0) / c.width };
+  }));
+  note('X9 stack icons whole and centered', icons.length === 10 && icons.every((i) => Math.abs(i.cx - 0.5) < 0.08 && Math.abs(i.cy - 0.5) < 0.08 && i.span > 0.7),
+    JSON.stringify(icons.map((i) => `${i.id}:${i.cx.toFixed(2)},${i.cy.toFixed(2)},${i.span.toFixed(2)}`)));
+
+  /* the counted numbers settle into one tight word: 06+ / 170+ / 02 / 10x */
+  const nums = await p.evaluate(() => [...document.querySelectorAll('[data-lime-odo]')].map((n) => {
+    const want = n.dataset.limeOdo + (n.querySelector('.lime-suffix')?.textContent ?? '');
+    const digits = [...n.querySelectorAll('.odo-digit')];
+    /* tight = no digit box wider than its own glyph */
+    const loose = digits.some((d) => { const s = [...d.querySelectorAll('.odo-digit__col > span')].filter((x) => x.offsetParent); return s.length !== 1 || d.getBoundingClientRect().width > s[0].getBoundingClientRect().width + 1; });
+    return { text: n.innerText.replace(/\s+/g, ''), want, loose };
+  }));
+  note('X10 numbers settle tight', nums.length === 4 && nums.every((n) => n.text === n.want && !n.loose), JSON.stringify(nums));
+
   const cost = await p.evaluate(() => window.__xp.yAt(1) - window.__xp.yAt(0));
-  note('X6 quick on the scroll: the whole beat is under one screen', cost > 300 && cost <= 900, `${cost}px`);
+  note('X6 quick on the scroll: the whole beat is under half a screen', cost > 150 && cost <= 450, `${cost}px`);
+
+  /* it rides the transition: the first card is already on screen, drawn
+     ABOVE the wall, while the wall is still up (the sweep landing) */
+  await at(p, 0.2);
+  const ride = await p.evaluate(() => {
+    const led = getComputedStyle(document.querySelector('[data-flip-frame="led"]'));
+    const fill = document.querySelector('[data-xp-row] .lime-xp__fill').getBoundingClientRect();
+    return { ledUp: led.visibility !== 'hidden' && +led.opacity > 0.9, x: Math.round(fill.left + 40), y: Math.round(fill.bottom - 8) };
+  });
+  const px = await p.screenshot({ clip: { x: ride.x, y: ride.y, width: 4, height: 4 } });
+  const rgb = await p.evaluate(async (b64) => {
+    const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+    const c = document.createElement('canvas'); c.width = 4; c.height = 4; const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const d = x.getImageData(1, 1, 1, 1).data; return [d[0], d[1], d[2]];
+  }, px.toString('base64'));
+  const isFill = Math.abs(rgb[0] - 0x7e) < 14 && Math.abs(rgb[1] - 0xc1) < 14 && Math.abs(rgb[2] - 0x29) < 14;
+  note('X14 rides the takeover: the first card shows above the wall while the sweep lands', ride.ledUp && isFill, JSON.stringify({ ...ride, rgb }));
 
   note('X0 no page errors', p.__errs.length === 0 && (await p.evaluate(() => (window.__pageErrors || []).length)) === 0, JSON.stringify(p.__errs));
+  await p.context().close();
+}
+
+/* the frame: centered, room at the sides, and nothing spills out of a card */
+async function frame(b, W, H, share) {
+  const p = await page(b, { viewport: { width: W, height: H } });
+  if (!(await p.evaluate(() => !!window.__xp))) { note(`X11 ${W}: probe`, false); await p.context().close(); return; }
+  await p.evaluate((y) => window.scrollTo(0, y), await p.evaluate(() => window.__xp.yAt(0.72)));
+  await p.waitForTimeout(1600);
+  const xp = await p.evaluate(() => {
+    const r = (e) => e.getBoundingClientRect();
+    const view = r(document.querySelector('.lime-xp__view'));
+    const head = r(document.querySelector('[data-xp-head]'));
+    const list = r(document.querySelector('.lime-xp__list'));
+    const spill = [...document.querySelectorAll('[data-xp-row]')].flatMap((row) => {
+      const box = r(row.querySelector('.lime-xp__fill'));
+      return [...row.querySelectorAll('[data-xp-text]')].filter((el) => { const a = r(el); return a.left < box.left - 1 || a.right > box.right + 1 || a.bottom > box.bottom + 1 || el.scrollWidth > el.clientWidth + 1; }).map((el) => el.dataset.xpText);
+    });
+    return { left: Math.round(view.left), right: Math.round(innerWidth - view.right), w: Math.round(view.width), headClear: head.right <= list.left, spill };
+  });
+  await p.evaluate((y) => window.scrollTo(0, y), await p.evaluate(() => window.__xp.yLime(0.272)));
+  await p.waitForTimeout(1800);
+  const grid = await p.evaluate(() => {
+    const r = (e) => e.getBoundingClientRect();
+    const g = r(document.querySelector('.lime-grid'));
+    const lines = [...document.querySelectorAll('.lime-line')].map(r);
+    const spill = [...document.querySelectorAll('[data-lime-card]')].flatMap((card) => {
+      const box = r(card.querySelector('.lime-card__fill'));
+      return [...card.querySelectorAll('.lime-label, .lime-number, .lime-dither-wrap')].filter((el) => { const a = r(el); return a.left < box.left - 1 || a.right > box.right + 1 || a.top < box.top - 1 || a.bottom > box.bottom + 1; }).map((el) => el.textContent.trim().slice(0, 24) || el.className);
+    });
+    return { left: Math.round(g.left), right: Math.round(innerWidth - g.right), w: Math.round(g.width),
+      linesOnColumns: lines.length === 7 && Math.abs(lines[0].left - g.left) <= 2 && Math.abs(lines[6].right - g.right) <= 2, spill };
+  });
+  const ok = (f) => f.w / W <= share[1] && f.w / W >= share[0] && Math.abs(f.left - f.right) <= 4;
+  /* only the experience is narrowed; the lime grid keeps the full width */
+  note(`X11 ${W}×${H}: the experience sits in a centered frame (${share.join('–')} of the width), the grid stays full width`,
+    ok(xp) && grid.w / W >= 0.92 && grid.left <= 48 && grid.linesOnColumns, JSON.stringify({ xp: { l: xp.left, r: xp.right, w: xp.w }, grid: { l: grid.left, r: grid.right, w: grid.w, lines: grid.linesOnColumns } }));
+  note(`X12 ${W}×${H}: no text spills out of a card`, xp.headClear && xp.spill.length === 0 && grid.spill.length === 0, JSON.stringify({ head: xp.headClear, xp: xp.spill, grid: grid.spill }));
   await p.context().close();
 }
 
@@ -119,6 +196,26 @@ async function phone(b) {
       clean: [...root.querySelectorAll('[data-xp-text]')].every(t), visible: getComputedStyle(root).visibility !== 'hidden' && +getComputedStyle(root).opacity > 0.5 };
   });
   note('X7 phone: the jobs stack as a plain readable list', !!g && g.visible && g.contained && g.rows === 3 && g.h > 300 && g.w <= 375 && !g.overflow && g.clean, JSON.stringify(g));
+
+  /* the lime grid on a phone: real numbers (not 00+), logos drawn, labels inside their cards */
+  await p.evaluate(() => document.querySelector('.lime-grid')?.scrollIntoView());
+  await p.waitForTimeout(600);
+  const lg = await p.evaluate(() => {
+    const r = (e) => e.getBoundingClientRect();
+    const nums = [...document.querySelectorAll('[data-lime-odo]')].map((n) => ({ text: n.innerText.replace(/\s+/g, ''), want: n.dataset.limeOdo + (n.querySelector('.lime-suffix')?.textContent ?? '') }));
+    const inked = [...document.querySelectorAll('[data-dither-icon]')].filter((c) => {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < d.length; i += 16) if (d[i] > 0) n++;
+      return n > 200;
+    }).length;
+    const spill = [...document.querySelectorAll('[data-lime-card]')].flatMap((card) => {
+      const box = r(card.querySelector('.lime-card__fill'));
+      return [...card.querySelectorAll('.lime-label, .lime-number')].filter((el) => { const a = r(el); return a.left < box.left - 1 || a.right > box.right + 1 || el.scrollWidth > el.clientWidth + 1; }).map((el) => el.textContent.trim().slice(0, 20));
+    });
+    return { nums, inked, spill };
+  });
+  note('X13 phone: the lime grid shows real numbers, drawn logos, labels that fit', lg.nums.every((n) => n.text === n.want) && lg.inked === 10 && lg.spill.length === 0, JSON.stringify(lg));
   await p.context().close();
 }
 
@@ -126,6 +223,9 @@ async function phone(b) {
   const b = await chromium.launch();
   try {
     await film(b);
+    await frame(b, 2576, 1338, [0.55, 0.7]);
+    await frame(b, 1440, 900, [0.8, 0.9]);
+    await frame(b, 1280, 720, [0.8, 0.9]);
     await phone(b);
   } finally {
     await b.close();

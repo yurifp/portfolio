@@ -246,8 +246,8 @@ function initCardEffects() {
 /* ------------------------------------------------------------------ */
 /* THE FLIPBOOK — Snap-shots pinned stage. The viewport locks on the
    lime field and every scroll beat turns a page: heading flips in,
-   a card flies from its side with rotation, its meta rises, a
-   connector draws, the collage accumulates. Back up = un-flip.
+   a card flies from its side with rotation, its meta rises, the
+   collage accumulates. Back up = un-flip.
 /* ------------------------------------------------------------------ */
 function initSnapshots() {
   const stage = document.querySelector<HTMLElement>('[data-art-stage]');
@@ -262,7 +262,6 @@ function initSnapshots() {
   }
 
   const headChars = stage.querySelectorAll('[data-stage-split] .split-line > span');
-  const connectors = [...stage.querySelectorAll<SVGLineElement>('[data-connector]')];
   const labels = stage.querySelectorAll('[data-snap-label]');
   const viewAll = stage.querySelector<HTMLElement>('[data-snap-viewall]');
 
@@ -312,16 +311,6 @@ function initSnapshots() {
     if (metas.length) {
       tl.fromTo(metas, { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.22, stagger: 0.06 }, at + 0.34);
     }
-  });
-
-  /* connectors draw once both of their cards have landed */
-  connectors.forEach((line, i) => {
-    tl.fromTo(
-      line,
-      { strokeDashoffset: 1 },
-      { strokeDashoffset: 0, duration: 0.3 },
-      0.1 + (i + 1) * beat + 0.18,
-    );
   });
 
   /* closing beat: the whole collage breathes into place */

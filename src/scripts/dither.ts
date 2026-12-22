@@ -37,8 +37,11 @@ export function mountDitherIcon(
   return mountDitherShape(canvas, (ctx, W, H) => {
     if (!svgPath) return;
     const p = new Path2D(svgPath);
+    /* the logo lives in a 0..24 viewBox: center it (its middle is 12,12),
+       24 units + 1 of margin each side */
     ctx.translate(W / 2, H / 2);
-    ctx.scale(W / 26, H / 26); /* 24 viewBox + margin */
+    ctx.scale(W / 26, H / 26);
+    ctx.translate(-12, -12);
     ctx.fill(p);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   }, opts);

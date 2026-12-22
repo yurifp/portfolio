@@ -19,12 +19,13 @@
 */
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { splitChars, splitWords } from './main';
+import { splitChars, splitWords, scrollTo } from './main';
 import { mountDither, mountDitherIcon, type DitherHandle } from './dither';
-import { legacy, pos, sceneLen, LEGACY_MAP, XP_SHIFT, type SceneId } from './scenes';
+import { legacy, pos, sceneLen, LEGACY_MAP, XP_AT, XP_VH, XP_SHIFT, GAL_IN, GAL_OUT, type SceneId } from './scenes';
 import { activeWall } from './led-wall';
 import { activeTimeline, yFor, TL_IN, TL_RUN, TL_ZOOM, TL_OUT } from './timeline';
 import { mountExperience } from './experience';
+import { mountGallery, mountGalleryStatic } from './gallery';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -58,6 +59,10 @@ export function initFlipbook() {
     /* fallback: a plain stacked page, fully visible */
     stage.dataset.static = '';
     track.style.height = 'auto';
+    /* stack logos drawn whole, at full resolution (no film to resolve them) */
+    document.querySelectorAll<HTMLCanvasElement>('[data-dither-icon]').forEach((cv) => {
+      mountDitherIcon(cv, cv.dataset.iconPath || '', { ink: '#070210' }).draw(28);
+    });
     document.querySelectorAll<HTMLElement>('[data-split]').forEach((el) => {
       /* split anyway so the roulette can run, but no film */
       if (el.dataset.split === 'chars') splitChars(el);
@@ -66,6 +71,9 @@ export function initFlipbook() {
     /* the mode decision must track the breakpoint: resizing across
        700px re-decides (clean reload — deterministic either side) */
     matchMedia('(max-width: 700px)').addEventListener('change', () => location.reload());
+    /* the gallery becomes a native swipe row */
+    const snapStatic = stage.querySelector<HTMLElement>('[data-flip-frame="snap"]');
+    if (snapStatic) mountGalleryStatic(snapStatic);
     return;
   }
 
@@ -246,17 +254,25 @@ export function initFlipbook() {
 
     /* per-card odometers */
     const limeOdos = qs(limeFrame, '[data-lime-odo]', 4).map((el) => ({
+      el,
       cols: [...el.querySelectorAll<HTMLElement>('.odo-digit__col')],
       target: el.dataset.limeOdo ?? '0',
     }));
+    /* counting: every digit rolls in its column (as wide as its widest
+       digit). Arrived: each column keeps only its own digit and the
+       number reads as one tight word (.lime-settled); rewinding rolls again */
     const applyLimeOdo = (idx: number, p: number) => {
       const o = limeOdos[idx];
       if (!o) return;
-      const shown = Math.round(Number(o.target) * p)
+      const done = p >= 1;
+      const shown = Math.round(Number(o.target) * Math.min(1, p))
         .toString()
         .padStart(o.cols.length, '0');
+      o.el.classList.toggle('lime-settled', done);
       o.cols.forEach((col, i) => {
-        col.style.transform = `translateY(-${Number(shown[i] ?? 0) * 10}%)`;
+        const d = Number(shown[i] ?? 0);
+        col.style.transform = done ? 'none' : `translateY(-${d * 10}%)`;
+        [...col.children].forEach((s, k) => s.classList.toggle('is-final', k === d));
       });
     };
     limeOdos.forEach((_, i) => applyLimeOdo(i, 0));
@@ -266,12 +282,13 @@ export function initFlipbook() {
        in the same flat lime, for the seamless handoff */
     tl.set(limeFrame, { autoAlpha: 1 }, L(0.12));
 
-    /* WORK EXPERIENCE: the beat between the takeover and the grid —
-       one clock, experience.ts draws every frame from it (reversible) */
+    /* WORK EXPERIENCE: rides the takeover — starts while the sweep lands
+       (its layer sits above the wall), leaves as the grid's lines draw.
+       One clock, experience.ts draws every frame from it (reversible) */
     const xpRoot = limeFrame.querySelector<HTMLElement>('[data-lime-xp]');
     if (xpRoot) {
       const xp = mountExperience(xpRoot);
-      const XA = L(0.135), XB = LX(0.135);
+      const XA = L(XP_AT), XB = L(XP_AT + XP_VH / 1100);
       const clock = { t: 0 };
       xp.render(0);
       tl.fromTo(clock, { t: 0 }, { t: 1, duration: XB - XA, ease: 'none', onUpdate: () => xp.render(clock.t) }, XA);
@@ -351,25 +368,16 @@ export function initFlipbook() {
       .to(limeFrame, { autoAlpha: 0, duration: lD(0.01) }, LX(0.29));
   }
 
-  /* ============ SNAP — the lime flipbook of cards ============ */
-  const cards = [...snapFrame.querySelectorAll<HTMLElement>('[data-snap-card]')];
-  const connectors = [...snapFrame.querySelectorAll<SVGLineElement>('[data-connector]')];
+  /* ============ SNAP — the gallery (scripts/gallery.ts) ============ */
   /* snap appears under the lime wipe — its content must be HIDDEN from
      that instant until each element's entry window. fromTo tweens
      positioned later don't apply their "from" before the playhead
      reaches them, leaving natural CSS = visible */
   tl.set(snapFrame, { autoAlpha: 1 }, S(0.285));
-  cards.forEach((card) => {
-    tl.set(card, { opacity: 0, scale: 0.72, x: 0, y: 110 }, S(0.285));
-    card.querySelectorAll('[data-card-meta]').forEach((m) => {
-      tl.set(m, { opacity: 0, y: 22 }, S(0.285));
-    });
-  });
-  connectors.forEach((line) => {
-    tl.set(line, { strokeDashoffset: 1 }, S(0.285));
-  });
   tl.set('[data-snap-label]', { opacity: 0 }, S(0.285));
   tl.set('[data-snap-viewall]', { yPercent: 130 }, S(0.285));
+  const galProgress = snapFrame.querySelector('.gal__progress');
+  if (galProgress) tl.set(galProgress, { opacity: 0 }, S(0.285));
   if (snapHeadChars.length) {
     tl.set(snapHeadChars, { yPercent: 120 }, S(0.285));
   }
@@ -378,26 +386,31 @@ export function initFlipbook() {
     tl.fromTo(snapHeadChars, { yPercent: 120 }, { yPercent: 0, stagger: sD(0.012), duration: sD(0.045) }, S(0.31));
   }
   tl.fromTo('[data-snap-viewall]', { yPercent: 130 }, { yPercent: 0, duration: sD(0.03) }, S(0.345));
+  /* the progress row arrives with View all, just before the row moves */
+  if (galProgress) tl.fromTo(galProgress, { opacity: 0 }, { opacity: 1, duration: sD(0.02) }, S(0.345));
 
-  const beat = 0.0365; /* old global units */
-  cards.forEach((card, i) => {
-    const at = S(0.355 + i * beat);
-    const side = i % 2 === 0 ? -1 : 1;
-    tl.fromTo(
-      card,
-      { x: side * (90 + (i % 3) * 40), y: 110, rotation: side * 5, opacity: 0, scale: 0.72 },
-      { x: 0, y: 0, rotation: 0, opacity: 1, scale: 1, duration: sD(0.05) },
-      at,
-    );
-    tl.fromTo(
-      card.querySelectorAll('[data-card-meta]'),
-      { y: 22, opacity: 0 },
-      { y: 0, opacity: 1, stagger: sD(0.01), duration: sD(0.02) },
-      S(0.355 + i * beat + 0.028),
-    );
-  });
-  connectors.forEach((line, i) => {
-    tl.fromTo(line, { strokeDashoffset: 1 }, { strokeDashoffset: 0, duration: sD(0.022) }, S(0.355 + (i + 1) * beat + 0.02));
+  /* the row slides on one clock (GAL_IN → GAL_OUT of the snap scene):
+     t = 0 first card off the right edge, t = 1 last card centered */
+  const gal = mountGallery(snapFrame);
+  const GA = pos('snap', GAL_IN), GB = pos('snap', GAL_OUT);
+  const galClock = { t: 0 };
+  gal.render(0);
+  tl.fromTo(galClock, { t: 0 }, { t: 1, duration: GB - GA, ease: 'none', onUpdate: () => gal.render(galClock.t) }, GA);
+  const galY = (t: number) => yFor(GA + t * (GB - GA));
+  (window as unknown as { __gallery?: unknown }).__gallery = { yAt: galY, tFor: gal.tFor, state: gal.state };
+  /* keyboard: a link focused in an off-screen card scrolls the film to
+     where that card sits centered. Keyboard focus only — a mouse focuses
+     the link on mousedown, and sliding the row then would move it out
+     from under the click; a card already fully on screen stays put */
+  snapFrame.querySelector('[data-gal-track]')?.addEventListener('focusin', (e) => {
+    const el = e.target as HTMLElement;
+    if (!el.matches(':focus-visible')) return;
+    const li = el.closest<HTMLElement>('[data-gal-card]');
+    if (!li) return;
+    const r = li.getBoundingClientRect();
+    if (r.left >= 0 && r.right <= innerWidth) return;
+    const i = [...snapFrame.querySelectorAll('[data-gal-card]')].indexOf(li);
+    if (i >= 0) scrollTo(galY(gal.tFor(i)));
   });
   tl.fromTo(snapFrame, { scale: 0.988 }, { scale: 1, duration: sD(0.04) }, S(0.665))
     .to(snapFrame, { autoAlpha: 0, duration: sD(0.035) }, S(0.70));
@@ -443,9 +456,10 @@ export function initFlipbook() {
   addEventListener('load', () => ScrollTrigger.refresh());
 
   /* read-only probe for the test harness */
-  (window as unknown as { __flipbook?: { progress: () => number; mode: string } }).__flipbook = {
+  (window as unknown as { __flipbook?: unknown }).__flipbook = {
     progress: () => filmScroll.progress,
     mode: 'desktop',
+    ySnap: (oldP: number) => yFor(S(oldP)), /* scroll y for a snap beat (legacy units) */
   };
 }
 

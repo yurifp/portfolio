@@ -28,7 +28,7 @@ O site inteiro é UM FILME de scroll. A home não tem scroll tradicional — é 
 |---|---|---|
 | 0–12 | Hero | Hero.astro + LED field |
 | 12–30 | Cena lime (experiência + stats + stacks) | LimeScene.astro, experience.ts |
-| 30–72 | Snap-shots (grid de projetos) | Snapshots.astro |
+| 30–72 | Snap-shots (galeria horizontal de projetos) | Snapshots.astro, gallery.ts |
 | 72–90 | Worked At (accordion) | WorkedAt.astro |
 | 90–100 | Footer | Footer.astro |
 
@@ -92,14 +92,20 @@ Todas via @fontsource, sem CDN.
 - 10 stacks (Node.js, TypeScript, React, Three.js, Astro, GSAP, Next.js, Tailwind, PostgreSQL, Docker) — ícones real simple-icons via Path2D em dither
 - `src/data/stacks.ts` — stacks 7-10 têm `// TODO confirmar`
 - 14 janelas de 2.0%, passo 0.84%
+- Ícones das stacks: o path vem num viewBox 0..24 — `mountDitherIcon` centraliza (translate(-12,-12) depois da escala); no celular/estático são desenhados já em resolução final
+- Números: o HTML já sai com o número final (`.lime-settled` + dígito `.is-final`); o filme zera e conta no scroll e, ao chegar, cada coluna fica só com o próprio dígito (número "apertado"); celular = 2 colunas
 - Copy imutável
-- EXPERIÊNCIA (entre a varredura lime e a grade): +80vh na cena lime (`XP_VH`/`XP_SHIFT` em `scenes.ts`; `LEGACY_MAP.lime` cresce `XP_SHIFT`, então 1 unidade legacy continua 1100vh). No flipbook, a varredura fica em `L(...)` e tudo da grade depois do bloco usa `LX(x) = L(x + XP_SHIFT)` (linhas, cards, paralaxe, saída, `setLive`). Um cartão lime largo por emprego (anos · cargo · empresa · uma linha do CV), mais recente primeiro: `XP_ROWS` em `src/data/timeline.ts` sai de `TL_JOBS` (`summary` = texto do currículo, ≤130 caracteres). `experience.ts` desenha cada quadro a partir de um relógio t (0..1, reversível): eyebrow digita, título decodifica, cada cartão abre da esquerda → direita, anos e empresa digitam com cursor em bloco, cargo decodifica, a linha passa por wipe; pausa; saem subindo em escada. A cópia animada é `aria-hidden`; leitor de tela lê a lista `sr-only` ao lado. Celular/movimento reduzido: o palco lime volta ao fluxo (antes ficava com altura 0 e os cards vazavam sobre a cena seguinte) — experiência primeiro, grade depois. Teste: `node scripts/xp-verify.mjs` (9 checagens; probe `window.__xp`: `yAt(t)`, `yLime(p legacy)`, `state()`).
+- EXPERIÊNCIA (dentro da transição): camada PRÓPRIA (`section.lime-xp`, irmã do `.lime-stage`, z 2 acima da parede de LED z 1), então ela aparece sobre a varredura lime. Começa em `L(XP_AT)` (0.127, a varredura já cobriu a metade de cima), dura `XP_VH` (36vh ≈ 300px de scroll) e a grade só espera o rabo (`XP_SHIFT` = o que passa de 80% da experiência além da varredura, ≈20vh): as linhas da grade descem por baixo da saída, o 1º card vem depois. Tudo isso em `scenes.ts`; no flipbook a varredura fica em `L(...)` e a grade usa `LX(x) = L(x + XP_SHIFT)`. Um cartão lime largo por emprego (anos · cargo · empresa · uma linha do CV), mais recente primeiro: `XP_ROWS` em `src/data/timeline.ts` sai de `TL_JOBS` (`summary` = texto do currículo, ≤130 caracteres). `experience.ts` desenha cada quadro a partir de um relógio t (0..1, reversível): eyebrow digita, título decodifica, cada cartão abre da esquerda → direita, anos e empresa digitam com cursor em bloco, cargo decodifica, a linha passa por wipe; pausa curta; saem subindo em escada. SÓ a experiência fica num quadro estreito centrado (`--lime-w` = 86% da tela, teto 1640px; fontes por `--lu` = 1% do quadro); a GRADE fica na largura cheia. A cópia animada é `aria-hidden`; leitor de tela lê a lista `sr-only`. Celular/movimento reduzido: experiência (fundo lime próprio) e depois a grade, em fluxo. Teste: `node scripts/xp-verify.mjs` (19 checagens; probe `window.__xp`: `yAt(t)`, `yLime(p legacy)`, `state()`).
 
-## Cena snap (30–72%)
+## Cena snap — GALERIA horizontal de projetos
 
-- Cards de projetos reais (Impacts, GlobeExplorers, This Site, etc.)
-- Wipe lime de baixo→cima, cards entram um por beat, conectores desenham
-- Snap oculto até 30% (tl.set em 0.285 esconde tudo)
+- Dados: `src/data/gallery.ts` (`GALLERY`, lista PROVISÓRIA — o Yuri vai trocar itens, ordem e quantidade). Tudo deriva dela: quantidade de cartões, comprimento da cena (`snapVh(n) = 140 + 42n` em `scenes.ts`, 476vh com 8), contador `NN / TT`, rótulo `FIELD/WORKS — TT` e os testes. Cada item: `slug, title, year, stack[], line (≤110, só fatos do repo/README/coleção), demo?, repo?, caseStudy?, visual 'shot' | 'terminal', shotFrom?`. Link que não existe = botão que não aparece. AureaOps sem demo (aureaops.vercel.app dava 404) e NASA Farm Navigator sem demo (o GitHub Pages serve o README do template Vue) — em 22/12/2026.
+- Prints: `node scripts/capture-shots.mjs [slug ...]` (Playwright + sharp) grava `public/images/gallery/<slug>.webp` (1280) e `<slug>-dot.webp` (dither Bayer 4×4 void/lime). `shotFrom`: URL da demo, `repo:<dono>/<nome>` (clona e abre o index.html local) ou `self` (este site em localhost:4321). Só sites do próprio Yuri. Rode de novo ao trocar a lista.
+- Computador: `src/scripts/gallery.ts` — `mountGallery(root).render(t)` é função pura do relógio t, que o flipbook roda de `pos('snap', GAL_IN=0.16)` a `pos('snap', GAL_OUT=0.84)`: t=0 primeiro cartão fora da borda direita, t=1 último centrado. Por cartão, pela distância ao centro: o print pontilhado vira cor (`focusOf`), título decodifica e dados/terminal digitam ao entrar (`enterOf`); no centro tudo parado e inteiro. Barra + contador seguem o cartão central. Tab num link de cartão fora da tela rola o filme até ele (`focusin` → `scrollTo`, só com `:focus-visible`: no clique do mouse a fileira não pode andar, senão o link foge do cursor). O palco usa `overflow: clip` (foco não pode rolar o palco de lado). Cabeçalho/rótulos/View all como antes.
+- Celular / movimento reduzido: `mountGalleryStatic` — fileira com rolagem nativa e encaixe por cartão, tudo no estado final, seção pinta o próprio fundo lime (sem o filme nada pinta).
+- Acessibilidade: `<ol>` real; texto que anima é `aria-hidden` com gêmeo `sr-only` no mesmo item; links externos `target=_blank rel=noopener`, nome "<Título> — live demo / source code / case study".
+- Teste: `node scripts/snap-verify.mjs` (19 checagens; lê `GALLERY`; probe `window.__gallery`: `yAt(t)`, `tFor(i)`, `state()`). Unitários em `scripts/tests/gallery.test.ts`. Spec/plano: `docs/superpowers/specs|plans/2026-12-22-snapshots-gallery*`.
+- `homeProjects` (`src/data/site.ts`) continua só para a página `/work`, que ainda tem projetos de exemplo.
 
 ## Cenas finais (72–100%)
 

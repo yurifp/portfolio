@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { ym, AXIS, xOf, playheadAt, fillOf, stampOf, scrubText, typeText, camera, bootCell, TL_ORIGIN, TL_WORLD_END, TL_SKIP, warp, unwarp } from '../../src/scripts/timeline-math';
 import { TL_JOBS, TL_BRANCHES, TL_START, TL_STUDY, TL_LINE_START, TL_NOW_MIN, XP_ROWS } from '../../src/data/timeline';
-import { XP_VH, XP_SHIFT, TOTAL_VH, legacy, pos } from '../../src/scripts/scenes';
+import { XP_AT, XP_VH, XP_SHIFT, TOTAL_VH, legacy, pos } from '../../src/scripts/scenes';
 
 test('ym turns year + month into a decimal year (end of month optional)', () => {
   assert.equal(ym(2020, 7), 2020.5);
@@ -162,11 +162,17 @@ test('work experience on lime: one short line per job, newest first, years read 
   }
 });
 
-test('the experience beat is quick and the lime grid after it keeps its pace', () => {
-  assert.ok(XP_VH >= 50 && XP_VH <= 90, `beat ${XP_VH}vh`);
+test('the experience rides the lime takeover: quick, starts mid-sweep, no empty screen of its own', () => {
   const L = legacy('lime');
+  const LX = (x: number) => L(x + XP_SHIFT);
+  const XA = L(XP_AT), XB = L(XP_AT + XP_VH / 1100);
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≈ ${b}`);
-  near(L(0.3 + XP_SHIFT), pos('snap', 0));                /* the lime band still ends where snap starts */
-  near((L(0.2) - L(0.15)) * TOTAL_VH, 0.05 * 1100);       /* 1 legacy unit = 1100vh, as before */
-  near((L(0.135 + XP_SHIFT) - L(0.135)) * TOTAL_VH, XP_VH); /* the beat is exactly XP_VH long */
+  assert.ok(XP_AT > 0.12 && XP_AT < 0.135, `starts inside the sweep (L 0.12 → 0.135): ${XP_AT}`);
+  assert.ok(XP_VH >= 25 && XP_VH <= 45, `quick: ${XP_VH}vh`);
+  near((XB - XA) * TOTAL_VH, XP_VH);
+  assert.ok(XP_SHIFT * 1100 < XP_VH * 0.7, `the grid waits only for the tail (${(XP_SHIFT * 1100).toFixed(1)}vh)`);
+  assert.ok(LX(0.135) > XA + 0.7 * (XB - XA) && LX(0.135) < XB, 'the grid lines draw under the exit');
+  assert.ok(LX(0.142) >= XB - 1e-9, 'the first card comes after the beat');
+  near(L(0.3 + XP_SHIFT), pos('snap', 0));          /* the lime band still ends where snap starts */
+  near((L(0.2) - L(0.15)) * TOTAL_VH, 0.05 * 1100); /* 1 legacy unit = 1100vh, as before */
 });

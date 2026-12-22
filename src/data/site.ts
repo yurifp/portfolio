@@ -94,7 +94,7 @@ export const socials = {
 };
 
 /* Home grid — 9 scattered artboards. Real projects first, placeholders after.
-   accent: signal color of the card frame + connector node. */
+   accent: signal color of the card frame + its corner node. */
 /* Home film — REAL portfolio entries (resume + built work), zero
    placeholder brands. x/y place cards on the pinned stage. */
 export const homeProjects = [
