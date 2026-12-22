@@ -4,16 +4,26 @@
   nav, menu overlay, cursor, preloader, progress rail, noise.
 */
 import { site, socials } from '../data/site';
+/* flag-icons (MIT, see src/assets/flags/LICENSE-flag-icons.txt), inlined so
+   the gate paints with the first byte — no request behind the curtain */
+import usRaw from '../assets/flags/us.svg?raw';
+import brRaw from '../assets/flags/br.svg?raw';
+const flag = (raw: string) =>
+  raw.replace(/\s+id="flag-icons-[a-z]+"/, '').replace('<svg ', '<svg aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid slice" ');
+const usFlag = flag(usRaw);
+const brFlag = flag(brRaw);
 ---
 
 <!-- nav — one axis: logo left, cluster right (at the safe edge), top = gutter.
-     Color = --hud-ink, scrubbed by the film (light on void, ink on lime). -->
+     Color = --hud-ink, scrubbed by the film (light on void, ink on lime).
+     [data-hud-plate]: glass behind the HUD while the LED rain is behind it
+     (body[data-rain], set by the film) — the dither never fights the text. -->
 <nav class="fixed top-0 inset-x-0" style="z-index: var(--z-hud); color: var(--hud-ink);">
   <div class="flex items-center justify-between" style="padding: var(--gutter) var(--gutter) 0 0;">
-    <a href="/" data-sfx class="flex items-center gap-3 group" style="margin-left: var(--gutter);" aria-label="Home">
+    <a href="/" data-sfx data-hud-plate class="flex items-center gap-3 group" style="margin-left: var(--gutter);" aria-label="Home">
       <span class="font-heading font-semibold text-[1.05rem] tracking-[0.02em] uppercase">{site.wordmark}</span>
     </a>
-    <div class="flex items-center gap-[1.6rem]" style="padding-right: var(--rail-lane);">
+    <div class="hud-plate--lane flex items-center gap-[1.6rem]" data-hud-plate style="padding-right: var(--rail-lane);">
       <button class="sound" data-sound-btn role="switch" aria-checked="false">
         <span class="sound__dot" aria-hidden="true"></span>
         <span class="sound__label">SOUND —</span>
@@ -68,25 +78,49 @@ import { site, socials } from '../data/site';
   <div class="cursor-label"></div>
 </div>
 
-<!-- preloader — CRT boot: log real, pct gigante, linha 1px, chanfros -->
-<div class="preloader" aria-hidden="true">
-  <span class="preloader__corner preloader__corner--tl"></span>
-  <span class="preloader__corner preloader__corner--tr"></span>
-  <span class="preloader__corner preloader__corner--bl"></span>
-  <span class="preloader__corner preloader__corner--br"></span>
-  <div class="preloader__log">
+<!-- preloader — CRT boot: log real, pct gigante (= assets reais), linha 1px,
+     chanfros. The language gate sits on top while the field loads behind. -->
+<div class="preloader">
+  <span class="preloader__corner preloader__corner--tl" aria-hidden="true"></span>
+  <span class="preloader__corner preloader__corner--tr" aria-hidden="true"></span>
+  <span class="preloader__corner preloader__corner--bl" aria-hidden="true"></span>
+  <span class="preloader__corner preloader__corner--br" aria-hidden="true"></span>
+  <div class="preloader__log" aria-hidden="true">
     <p class="mono-tiny text-dim" data-boot-line>YF.KERNEL — BOOT</p>
     <p class="mono-tiny text-faint" data-boot-line>LOADING FIELD</p>
     <p class="mono-tiny text-faint" data-boot-line>{site.wordmark}</p>
   </div>
-  <p class="preloader__pct">0%</p>
-  <div class="preloader__bar"><i class="preloader__bar-fill"></i></div>
+  <p class="preloader__pct" aria-hidden="true">0%</p>
+  <div class="preloader__bar" aria-hidden="true"><i class="preloader__bar-fill"></i></div>
+
+  <div class="lang-gate" data-lang-gate role="dialog" aria-modal="true" aria-labelledby="lang-gate-title" hidden>
+    <p class="lang-gate__eyebrow" id="lang-gate-title">
+      <span>Select language</span><span class="lang-gate__sep" aria-hidden="true">/</span><span lang="pt-BR">Selecione o idioma</span>
+    </p>
+    <div class="lang-gate__opts">
+      <button type="button" class="lang-opt" data-lang="en" lang="en" style="--i: 0">
+        <span class="lang-opt__flag"><Fragment set:html={usFlag} /></span>
+        <span class="lang-opt__name">English</span>
+        <span class="lang-opt__meta">EN-US<span class="lang-opt__go" aria-hidden="true">→</span></span>
+      </button>
+      <button type="button" class="lang-opt is-locked" data-lang="pt" lang="pt-BR" aria-disabled="true" aria-describedby="lang-pt-soon" style="--i: 1">
+        <span class="lang-opt__flag">
+          <Fragment set:html={brFlag} />
+          <svg class="lang-opt__lock" viewBox="0 0 16 18" aria-hidden="true" focusable="false"><path d="M4 8V5.5a4 4 0 0 1 8 0V8" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="2" y="8" width="12" height="9" fill="currentColor"/></svg>
+        </span>
+        <span class="lang-opt__name">Português</span>
+        <span class="lang-opt__meta" id="lang-pt-soon">PT-BR · em breve</span>
+      </button>
+    </div>
+    <p class="lang-gate__status" data-lang-status aria-live="polite">Loading in the background</p>
+    <p class="lang-gate__keys" aria-hidden="true">← → switch · enter select</p>
+  </div>
 </div>
 
 <!-- progress rail — 3-row grid INSIDE the exclusive lane:
      NASA top · % + track + SCROLL middle · SALVADOR bottom -->
-<div class="progress-rail" aria-hidden="true">
-  <span class="mono-tiny rail-slot">NASA × 2 NOMINEE</span>
+<div class="progress-rail" data-hud-plate aria-hidden="true">
+  <span class="mono-tiny rail-slot">NASA × 2 GLOBAL NOMINEES</span>
   <div class="rail-mid flex flex-col items-center" style="gap: 0.6rem;">
     <span class="mono-tiny" data-progress-pct style="font-variant-numeric: tabular-nums; width: 3ch; text-align: center;">0%</span>
     <div class="progress-rail__track"><div class="progress-rail__fill"></div></div>

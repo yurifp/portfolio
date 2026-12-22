@@ -45,6 +45,23 @@ const jsonLd = {
       window.__pageErrors = [];
       addEventListener('error', (e) => window.__pageErrors.push(String(e.message) + ' @ ' + (e.filename || '?') + ':' + (e.lineno || 0) + ' || ' + String(e.error && e.error.stack ? e.error.stack.split('\\n').slice(0, 4).join(' < ') : '')));
       addEventListener('unhandledrejection', (e) => window.__pageErrors.push('REJ: ' + String(e.reason)));
+      // scroll is ours, not the browser's: Chrome restores by the LEAVING
+      // page's mode, so every page is 'manual'. A reload starts the film at
+      // frame 0; back/forward gets the position this page saved on pagehide.
+      try {
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+        var navT = (performance.getEntriesByType('navigation')[0] || {}).type;
+        var yKey = 'yf.y:' + location.pathname;
+        if (navT === 'back_forward') {
+          var yBack = +(sessionStorage.getItem(yKey) || 0);
+          if (yBack) addEventListener('load', function () { scrollTo(0, yBack); });
+        } else {
+          scrollTo(0, 0);
+        }
+        addEventListener('pagehide', function () {
+          try { sessionStorage.setItem(yKey, String(Math.round(scrollY))); } catch (e) {}
+        });
+      } catch (e) {}
       // ?debug=layout — dashed zones; main.ts paints red on intersections
       if (location.search.includes('debug=layout')) {
         document.documentElement.setAttribute('data-debug-layout', '');

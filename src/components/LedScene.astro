@@ -1,10 +1,16 @@
+---
+import Timeline from './Timeline.astro';
+---
 <!--
   LED WALL — the page between the hero and the lime scene.
   Stage only, for now: black field (the site's void token), the WebGL2
-  LED matrix canvas, and an EMPTY content layer z-sandwiched between
-  the canvas and the fixed chrome. Content lands on this layer later.
+  LED matrix canvas, and the content layer z-sandwiched between the
+  canvas and the fixed chrome: the career timeline on frosted glass
+  (Timeline.astro), scrubbed by the film (timeline.ts).
 -->
 <section class="led-wall" aria-label="LED matrix field">
   <canvas data-led-wall aria-hidden="true"></canvas>
-  <div class="led-wall-content" data-led-wall-content></div>
+  <div class="led-wall-content" data-led-wall-content>
+    <Timeline />
+  </div>
 </section>

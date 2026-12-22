@@ -11,10 +11,17 @@
   their exact px/vh durations — scenes merely shift along the track.
   Adding a page = one entry here (+vh), nothing else.
 */
+/* the work-experience beat: XP_VH inserted into the lime scene right
+   after the takeover (legacy 0.135). The lime band grows by XP_SHIFT
+   legacy units, so 1 legacy unit stays 1100vh: everything after the
+   beat runs at the same pace, shifted by XP_SHIFT (flipbook LX). */
+export const XP_VH = 80;
+export const XP_SHIFT = XP_VH / 1100;
+
 export const SCENES = [
   { id: 'hero', vh: 132 },   // was 12% of 1100vh
-  { id: 'led', vh: 300 },    // NEW scene — extended for the windows plateau (§5)
-  { id: 'lime', vh: 198 },   // was 18%
+  { id: 'led', vh: 450 },    // rain + the career timeline 2017 → now (2017–2020 time-skipped ×12): boot, travel, pull-back (timeline.ts TL_*)
+  { id: 'lime', vh: 198 + XP_VH }, // was 18% · + the work-experience beat right after the takeover
   { id: 'snap', vh: 467.5 }, // was 42.5%
   { id: 'work', vh: 231 },   // was 21%
   { id: 'foot', vh: 71.5 },  // was 6.5%
@@ -46,7 +53,7 @@ export function pos(id: SceneId, local: number): number {
    translate historical storyboard positions into scene-local ones */
 export const LEGACY_MAP: Record<Exclude<SceneId, 'led'>, [number, number]> = {
   hero: [0.0, 0.12],
-  lime: [0.12, 0.3],
+  lime: [0.12, 0.3 + XP_SHIFT],
   snap: [0.3, 0.725],
   work: [0.725, 0.935],
   foot: [0.935, 1.0],

@@ -6,6 +6,8 @@
   second. Swap `imageUrl` for a real portrait and the same dither
   pipeline applies.
 */
+import { pageLoad } from './load-progress';
+
 const prefersReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* classic Bayer 8x8 threshold matrix */
@@ -129,6 +131,10 @@ export function mountPortrait(canvas: HTMLCanvasElement, opts?: { imageUrl?: str
   if (opts?.imageUrl) {
     const image = new Image();
     image.crossOrigin = 'anonymous';
+    /* the preloader counts the portrait as painted, not just fetched */
+    let painted = () => {};
+    pageLoad.track(new Promise<void>((r) => (painted = r)), 2);
+    image.onerror = () => painted();
     image.onload = () => {
       /* cover-fit into the canvas */
       const off = document.createElement('canvas');
@@ -158,6 +164,7 @@ export function mountPortrait(canvas: HTMLCanvasElement, opts?: { imageUrl?: str
         source[p] = Math.pow((raw[p] - mn) / range, 0.92) * 0.9;
       }
       drawPhoto(0);
+      painted();
 
       /* same slow shimmer as the generative field — 1 redraw/s */
       if (!prefersReduced) {

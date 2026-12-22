@@ -75,10 +75,20 @@ export function initScramble() {
     });
   };
 
-  /* char-split elements */
-  document.querySelectorAll<HTMLElement>('[data-split="chars"]').forEach((host) => {
-    addHost(host, [...host.querySelectorAll<HTMLElement>('.split-line > span')]);
-  });
+  /* char-split elements — collected LAZILY: the flipbook splits the
+     film's text (hero name, section heads) after this runs, so an
+     unsplit host is retried on every wake instead of dropped for good */
+  const registered = new WeakSet<HTMLElement>();
+  const collectSplitHosts = () => {
+    document.querySelectorAll<HTMLElement>('[data-split="chars"]').forEach((host) => {
+      if (registered.has(host)) return;
+      const chars = [...host.querySelectorAll<HTMLElement>('.split-line > span')];
+      if (!chars.length) return;
+      registered.add(host);
+      addHost(host, chars);
+    });
+  };
+  collectSplitHosts();
 
   /* whole-element targets (BR mark…) — split into chars on the fly */
   document.querySelectorAll<HTMLElement>('[data-scramble]').forEach((host) => {
@@ -101,8 +111,6 @@ export function initScramble() {
     host.appendChild(frag);
     addHost(host, chars);
   });
-
-  if (!slots.length) return;
 
   const setClasses = (on: boolean) => {
     hosts.forEach((h) => {
@@ -128,6 +136,7 @@ export function initScramble() {
     const nowActive = smoothed > threshold;
 
     if (nowActive && !active) {
+      collectSplitHosts();
       active = true;
       waveCleaned = false;
       setClasses(true);

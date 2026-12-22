@@ -11,12 +11,14 @@
   12-level ramp, cell bloom, ignition wave and lime sweep as before).
 
   Directors (same interface: write(input, dt, ctx)):
-    RainDirector   — free drops, NOTHING bound to columns: continuous
-                     x/y in LED units, anisotropic kernels (gaussian σx
-                     + hot head + exponential tail + faint anticipation),
-                     ease-in, curl-ish wind + gusts, blue-noise spawns
-                     (Poisson-disc over x with a cooling map), merge and
-                     rare split, breathing density.
+    RainDirector   — COLUMN STREAMS: every drop is bound to ONE column
+                     for its whole life (x = column centre, no sideways
+                     drift, no σx spread), so each column rains on its
+                     own — its own speed, hot head and exponential tail
+                     (+ faint anticipation), ease-in, blue-noise column
+                     picks with a per-column gap (a column never spawns
+                     into its own fresh tail), same-column merge only,
+                     breathing density.
     CometDirector  — one rare near-full-height comet at a time.
     ExposureController — closed loop: mean luminance -> 0.22-0.32 with
                      τ ≈ 3s, steering the spawn rate (never pulsing).
@@ -54,26 +56,27 @@ const GLINT_RATE = 0.02;         /* independent sparks per LED per second */
 const GLINT_TAU = 0.12;          /* fast glint decay */
 const SHIMMER_AMPLITUDE = 0.04;  /* random-walk ceiling, ≤ 1 LED correlation */
 
-/* ---------- rain: free drops, 3 depth layers ---------- */
-/* v (LED/s) · tail (LED) · brightness · σx (LED) · share of spawns */
+/* ---------- rain: column streams, 3 depth layers ---------- */
+/* v (LED/s) · tail (LED) · brightness · σx (unused since the column
+   rewrite — kept for the tune panel's history) · share of spawns */
 const DROP_LAYERS = [
   { vMin: 6, vMax: 9, tailMin: 3, tailMax: 5, bright: 0.45, sx: 0.45, share: 0.40 },
   { vMin: 10, vMax: 16, tailMin: 5, tailMax: 8, bright: 0.95, sx: 0.6, share: 0.33 },
   { vMin: 18, vMax: 28, tailMin: 8, tailMax: 14, bright: 1.15, sx: 0.9, share: 0.27 },
 ];
-let DENSITY_TARGET = 150;        /* active drops at reference area (scaled); exposure trims it */
+let DENSITY_TARGET = 230;        /* active drops at reference area (scaled); exposure trims it */
 const BREATH_PERIOD = 18;        /* s */
 let BREATH_DEPTH = 0.35;
-let WIND_AMPLITUDE = 1.2;        /* LED/s lateral drift */
+let WIND_AMPLITUDE = 1.2;        /* no-op since column streams (drops never drift) */
 const GUST_PERIOD = 9;           /* s — slow gust envelope */
 const MERGE_RADIUS = 1.0;        /* LED units, same layer */
-const SPLIT_RATE = 0.04;         /* 1/s for large drops */
+const SPLIT_RATE = 0.04;         /* no-op since column streams (no split) */
 const ANTICIPATE = 0.10;
 const EASE_IN_FRAC = 0.2;        /* accelerate over the first 20% of height */
 const POOL_MAX = 1500;
 
 /* ---------- exposure (closed loop) ---------- */
-let EXPOSURE_TARGET = 0.27;      /* mean DISPLAY luminance (level/11) */
+let EXPOSURE_TARGET = 0.2;       /* mean DISPLAY luminance (level/11) — column streams sit behind the timeline glass */
 const EXPOSURE_TAU = 3;          /* s */
 const EXPOSURE_MIN = 0.5, EXPOSURE_MAX = 2.2;
 
@@ -205,6 +208,9 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
   let heat: Float32Array = new Float32Array(0);
   let heatBins = 0;
 
+  /* column streams: sim time at which each column may spawn again */
+  let colFree = new Float32Array(0);
+
   /* comet state */
   let cometNext = 4 + Math.random() * 4;
   let cometActive = false;
@@ -244,8 +250,9 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
       atkT[i] = LED_ATTACK_TAU * (1 - TAU_VARIANCE + 2 * TAU_VARIANCE * hash2(i, 501));
       decT[i] = LED_DECAY_TAU * (1 - TAU_VARIANCE + 2 * TAU_VARIANCE * hash2(i, 502));
     }
-    heatBins = Math.max(16, cols);
+    heatBins = cols;
     heat = new Float32Array(heatBins);
+    colFree = new Float32Array(cols);
     binHead = new Int32Array(cols);
     /* mobile scaling: drops ∝ area */
     dropTargetN = DENSITY_TARGET * (N / 6216);
@@ -258,15 +265,15 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
     Gin[i] = 1 - (1 - Gin[i]) * (1 - Math.min(1, c));
   }
 
-  /* stamp an anisotropic kernel at continuous (x, y) */
-  function stampDrop(x: number, y: number, tail: number, sx: number, bright: number, hot: boolean) {
-    const wx0 = Math.max(0, Math.floor(x - 3 * sx)), wx1 = Math.min(cols - 1, Math.ceil(x + 3 * sx));
+  /* stamp a drop down ITS column only (head + tail + anticipation) —
+     no sideways kernel: a drop never lights the neighbour column */
+  function stampDrop(x: number, y: number, tail: number, _sx: number, bright: number, hot: boolean) {
+    const c = Math.floor(x);
+    if (c < 0 || c >= cols) return;
     const top = Math.max(0, Math.floor(y - tail) - 1);
     const bot = Math.min(rows - 1, Math.floor(y) + 1);
-    const inv2s2 = 1 / (2 * sx * sx);
-    for (let c = wx0; c <= wx1; c++) {
-      const wx = Math.exp(-(c - x) * (c - x) * inv2s2);
-      if (wx < 0.02) continue;
+    const wx = 1;
+    {
       for (let r = bot; r >= top; r--) {
         const d = y - r;
         let e = 0;
@@ -288,7 +295,7 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
     else if (poolCursor < POOL_MAX) id = poolCursor++;
     else return -1;
     const L = DROP_LAYERS[layer];
-    dx[id] = x ?? rng() * cols;
+    dx[id] = x ?? Math.floor(rng() * cols) + 0.5;
     dy[id] = y ?? -2 - rng() * 4;
     dv[id] = v ?? (L.vMin + (L.vMax - L.vMin) * rng()) * (0.85 + 0.3 * rng());
     dtail[id] = tail ?? L.tailMin + (L.tailMax - L.tailMin) * rng();
@@ -307,25 +314,26 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
     free.push(id);
   }
 
-  /* blue-noise x sampling: coolest bin (+ jitter) among random candidates */
-  function blueNoiseX(): number {
+  /* blue-noise COLUMN pick: the coolest column (+ jitter) among random
+     candidates whose top is clear. Returns the column centre, or -1
+     when every candidate is still busy with its own fresh drop. */
+  function blueNoiseX(t = tSim): number {
     let best = -1, bestHeat = 1e9;
     for (let k = 0; k < 24; k++) {
       const b = Math.floor(rng() * heatBins);
+      if (colFree[b] > t) continue;
       const h = heat[b] + rng() * 0.4;
       if (h < bestHeat) { bestHeat = h; best = b; }
     }
-    for (let b = best; b === best; b++) heat[b] += 1; /* mark only the chosen bin — no repulsion bias */
-    /* near-full-unit offset: with heatBins == cols this offset IS the
-       sub-column fraction, so it must span ~[0,1) or births cluster mid-bin */
-    return (best + 0.02 + 0.96 * rng()) / heatBins * cols;
+    if (best < 0) return -1;
+    heat[best] += 1;
+    return best + 0.5;
   }
-
-  /* wind: low-frequency flow, ±WIND_AMPLITUDE, with slow gusts */
-  function windAt(x: number, y: number, t: number): number {
-    const gust = 0.5 + 0.5 * noise1(t / GUST_PERIOD + 31);
-    const n = noise2(x * 0.07, y * 0.05 + t * 0.03) - 0.5;
-    return n * 2 * WIND_AMPLITUDE * (0.4 + 0.9 * gust);
+  /* a column stays closed until its newest drop's tail has cleared the
+     top edge (+ a random gap): streams in one column never pile up */
+  function claimColumn(id: number, t: number) {
+    const c = Math.floor(dx[id]);
+    colFree[c] = t + (dtail[id] + 3 + 5 * rng() - dy[id]) / (dv[id] * 0.5);
   }
 
   function rainDirector(dt: number, t: number) {
@@ -343,10 +351,14 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
       while (n-- > 0) {
         let r = rng(), layer = 0, acc = DROP_LAYERS[0].share;
         for (; layer < 2; layer++) { if (r < acc) break; acc += DROP_LAYERS[layer + 1].share; }
-        spawnDrop(Math.min(2, layer), blueNoiseX());
+        const x = blueNoiseX(t);
+        if (x < 0) break;
+        const id = spawnDrop(Math.min(2, layer), x);
+        if (id >= 0) claimColumn(id, t);
       }
     }
-    /* merge pass: bin by column, check ±1 bin, same layer (O(n)) */
+    /* merge pass: bin by column, SAME column only (a fast drop that
+       catches a slow one in its own column absorbs it) — O(n) */
     if (!reduced) {
       binHead.fill(-1);
       for (let k = 0; k < poolCursor; k++) {
@@ -358,7 +370,7 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
       for (let b = 0; b < cols; b++) {
         for (let k = binHead[b]; k !== -1; k = binNext[k]) {
           if (!alive[k]) continue;
-          for (let b2 = b; b2 <= b + 1 && b2 < cols; b2++) {
+          for (let b2 = b; b2 <= b; b2++) {
             for (let j = binHead[b2]; j !== -1; j = binNext[j]) {
               if (j <= k || !alive[j] || !alive[k] || dlayer[j] !== dlayer[k]) continue;
               const ddx = dx[j] - dx[k], ddy = dy[j] - dy[k];
@@ -380,13 +392,7 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
       dage[k] += dt;
       const ease = dy[k] < 0 ? 0.35 : Math.min(1, 0.35 + 0.65 * (dy[k] / easeH));
       dy[k] += dv[k] * ease * dt;
-      dx[k] += windAt(dx[k], dy[k], t) * dt;
-      if (dx[k] < 0) dx[k] += cols; else if (dx[k] >= cols) dx[k] -= cols;
-      /* rare split of large drops */
-      if (!reduced && dtail[k] > DROP_LAYERS[dlayer[k]].tailMax * 0.85 && rng() < SPLIT_RATE * dt) {
-        const id2 = spawnDrop(dlayer[k], dx[k] + 0.6, dy[k], dv[k] * 0.96, dtail[k] * 0.6, dbright[k] * 0.7, dsx[k], dhot[k] === 1);
-        if (id2 >= 0) { dtail[k] *= 0.65; dbright[k] *= 0.85; }
-      }
+      /* x never changes: the drop belongs to its column (no wind, no split) */
       stampDrop(dx[k], dy[k], dtail[k], dsx[k], dbright[k], dhot[k] >= 1);
       if (dy[k] - dtail[k] > rows + 3) killDrop(k);
     }
@@ -398,8 +404,10 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
     for (let k = 0; k < POOL_MAX && !has; k++) if (alive[k] && dhot[k] === 1 && dtail[k] > rows * 0.6) has = true;
     if (has) { cometActive = false; return; }
     if (t >= cometNext) {
-      const id = spawnDrop(2, blueNoiseX(), -4, COMET_SPEED, rows * COMET_TAIL_FRAC, 1.0, COMET_SIGMA, true);
+      const cx = blueNoiseX(t);
+      const id = cx < 0 ? -1 : spawnDrop(2, cx, -4, COMET_SPEED, rows * COMET_TAIL_FRAC, 1.0, COMET_SIGMA, true);
       if (id >= 0) {
+        claimColumn(id, t);
         dhot[id] = 2; /* comet marker */
         cometActive = true;
         cometNext = t + COMET_INTERVAL[0] + rng() * (COMET_INTERVAL[1] - COMET_INTERVAL[0]);
@@ -457,15 +465,12 @@ export function mountLedWall(canvas: HTMLCanvasElement): LedWallHandle {
         for (let c = 0; c < cols; c++) {
           const i = r * cols + c;
           let s = 0, n = 0;
-          for (let dr = -1; dr <= 1; dr++) {
+          /* vertical neighbours only: the glow runs along the column,
+             never into the next one */
+          for (let dr = -1; dr <= 1; dr += 2) {
             const rr = r + dr;
             if (rr < 0 || rr >= rows) continue;
-            for (let dc = -1; dc <= 1; dc++) {
-              if (dr === 0 && dc === 0) continue;
-              const cc = c + dc;
-              if (cc < 0 || cc >= cols) continue;
-              s += E[rr * cols + cc]; n++;
-            }
+            s += E[rr * cols + c]; n++;
           }
           Es[i] = E[i] + SPILL * (s / Math.max(1, n) - E[i]);
         }

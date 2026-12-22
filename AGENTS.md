@@ -27,7 +27,7 @@ O site inteiro é UM FILME de scroll. A home não tem scroll tradicional — é 
 | % | Cena | Componente |
 |---|---|---|
 | 0–12 | Hero | Hero.astro + LED field |
-| 12–30 | Cena lime (stats + stacks) | LimeScene.astro |
+| 12–30 | Cena lime (experiência + stats + stacks) | LimeScene.astro, experience.ts |
 | 30–72 | Snap-shots (grid de projetos) | Snapshots.astro |
 | 72–90 | Worked At (accordion) | WorkedAt.astro |
 | 90–100 | Footer | Footer.astro |
@@ -36,6 +36,12 @@ O site inteiro é UM FILME de scroll. A home não tem scroll tradicional — é 
 
 - `src/scripts/flipbook.ts` — a master timeline (tudo acontece aqui)
 - `src/scripts/main.ts` — chrome (Lenis, cursor, menu, sound, preloader, trilho, scramble)
+- Filme: só o frame "live" recebe cliques (`[data-flip-frame].is-live`). `flipbook.ts` calcula o live também no início e no refresh (`setLive`), não só no scroll — sem isso o hero inteiro (OPEN TERMINAL incluso) ficava morto até o primeiro scroll.
+- Cena LED (450vh em `scenes.ts`): chuva por COLUNA em `led-wall.ts` (cada gota presa a uma coluna, sem vento lateral, sem fusão entre colunas, brilho vaza só na vertical) + LINHA DO TEMPO de carreira num vidro desfocado por cima (`Timeline.astro`, `timeline.ts`, `timeline-math.ts`, dados em `src/data/timeline.ts` = datas do CV). LINHA PRINCIPAL = a "linha sagrada": UM fio contínuo de 2017 (`TL_LINE_START`, ponto de origem) até NOW — desenhado antes de ser vivido (fino e apagado), aceso da origem até o playhead (`--ph`), com energia correndo para o presente e o nome da empresa escrito dentro ao longo de cada emprego (`TL_JOBS`); uma ESTAÇÃO (losango + data + cargo + período) onde cada emprego começa e NOW no fim. Nada tracejado na linha principal. TIME SKIP: abr/2017 → jun/2020 (anos quietos: só a faculdade) passa ×12 mais rápido no espaço E no scroll (`TL_SKIP`, `warp()`/`unwarp()` em `timeline-math.ts`); todo x e todo scroll são "anos de exibição" = `warp(data)`, o fio continua inteiro (só mais curto ali, com hachura de velocidade), uma placa de vidro sob o fio diz "» TIME SKIP ×12 / '18 · '19 · '20" (os anos dentro da dobra ficam só como linhas da grade), e o cabeçalho mostra a etiqueta enquanto o playhead está na dobra. A FACULDADE (`TL_STUDY`: B.S. Computer Science, Faculdade Ruy Barbosa, 2017 → dez/2022, TCC 10/10) é uma branch de período: sobe do fio em 2017, corre ao lado e volta a ele depois da formatura; um clipPath SVG cortado no playhead desenha exatamente até onde o tempo chegou. BRANCHES = o que foi construído (`TL_BRANCHES`): saem da linha `FORK` anos antes do cartão, curvam e terminam num mini cartão (trabalho do emprego para BAIXO, projetos/prêmios para CIMA). Três relógios do filme: `intro(t)` em `TL_IN` (o vidro "boota": cabeçalho decodifica, a linha tracejada se desenha a partir do playhead), `render(v)` em `TL_RUN` (playhead 2020 → agora; a CÂMERA mantém o playhead no centro e o mundo desliza; scroll ↓ avança, ↑ volta, mesmo quadro) e `zoom(z)` em `TL_ZOOM` (a câmera recua até a linha inteira caber; o playhead some); o vidro sai em `TL_OUT`, antes da varredura lime. Animações do terminal, por scroll: rótulos são uma célula por caractere (glifo real fica no DOM, transparente enquanto é ruído — nada muda de largura e leitor de tela lê as palavras): blocos → glifos brilhando na frente → texto; período/origem digitam com cursor em bloco; o mini cartão "boota" (cada célula da miniatura: bloco → ruído → limpa). O futuro já está escrito: branches tracejadas e blocos ilegíveis até o playhead chegar. Todo texto sobre a chuva fica numa PLACA DE VIDRO (`.tl__plate`, cartões, anos, cabeçalho); na visão geral cada placa de estação encolhe só o necessário para não encostar na próxima. Cartão só fica clicável/focável depois de aceso; hover/foco abre o detalhe (sempre dentro do vidro, pois o vidro recorta); só linka para páginas que existem em `src/content/projects`. Celular: a linha principal desce a página (estações nela, branches saindo para os cartões). Movimento reduzido: visão geral inteira, parada. Teste: `node scripts/timeline-verify.mjs` (27 checagens).
+- HUD com vidro sobre a chuva: `[data-hud-plate]` (marca, grupo da direita do topo, trilho lateral) ganha uma placa `::before` enquanto `body[data-rain]` está ligado — o flipbook liga do início da onda de ignição até o lime assumir (`p >= WAVE_START && p < L(0.132)`); no hero e no lime não há placa.
+- Janela YF.CLI no desktop (≥900px) abre AO LADO da coluna do texto (à esquerda de `.hero-c1`): topo no nível do FROM, base no nível do botão, desliza de lado (`place()` em `cli-shell.ts`, classe `.is-beside` + vars `--cli-left/--cli-top/--cli-w`). Arrastar ou o grip de redimensionar passam a geometria ao visitante; fullscreen e celular mantêm o CSS (celular = folha na base).
+- Botão OPEN TERMINAL: o rótulo é célula por caractere (`src/scripts/cli-btn.ts`), entra como ruído de blocos do terminal quando a cortina sobe e decodifica; troca OPEN↔CLOSE com o mesmo efeito. `data-state` = loading | decoding | ready.
+- Preloader + seletor de idioma: na primeira visita da aba e em todo reload, o preloader (`FieldChrome.astro`) mostra por cima a escolha English / Português (bandeiras SVG inline de flag-icons, MIT, em `src/assets/flags/`). Português fica travado (`aria-disabled`, "em breve") até a versão PT existir. O "0%" é progresso real: `src/scripts/load-progress.ts` (`pageLoad`) conta window load, todas as fontes do site (`SITE_FONTS` em `main.ts`, espelho dos imports do `global.css`), todas as imagens (as lazy são pré-baixadas) e o retrato pintado (`portrait.ts`); a cortina só sobe com idioma escolhido E 100%. Escolha fica em `localStorage yf.lang`. Navegar dentro do site (sessão quente, sem reload) pula tudo. Se um asset travar, `force()` completa em 10 s.
 - `src/scripts/led-field.ts` — campo de LEDs do hero (substituiu o Three.js/ConstellationGrid)
 - `src/scripts/scramble.ts` — roleta de caracteres no scroll (verde→branco)
 - `src/scripts/portrait.ts` — retrato com dither Bayer 8×8
@@ -53,7 +59,7 @@ Tokens em `src/styles/global.css`:
 - `--safe-right = gutter + rail-lane` — borda segura direita
 - `--z-ghost/content/hud/rail/menu/loader = 1/10/50/60/100/1000`
 - `--hud-ink` — interpolada por scroll (clara no void → escura no lime)
-- `--fs-hud: clamp(11px, 0.4vw+6px, 15px)`
+- `--fs-hud: clamp(12px, 0.45vw+7px, 17px)`
 - `--fs-body: min(clamp(16px, 0.5vw+12px, 28px), 2.7vh)`
 - `--fs-name: min(8.2vw, 16vh)`
 - `--fs-body: min(clamp(16px, 0.5vw+12px, 28px), 2.7vh)`
@@ -77,6 +83,7 @@ Todas via @fontsource, sem CDN.
 - **HUD**: logo, SOUND (switch), hora/coords, MENU — cor via `--hud-ink`
 - **Trilho**: NASA ×2 · NN% · SCROLL · SALVADOR — BR (dentro da `--rail-lane`)
 - **Barra nativa**: escondida (`scrollbar-width: none`)
+- **YF.CLI v2** (botão OPEN TERMINAL >_): janela no `body`, paleta do site, sem curvatura. Modos `closed → splash → boot → shell ↔ ask`, e `game` (`play shaft`). Splash = canvas (wordmark + globo + 4 gráficos reais: frame jitter, IO requests, latency, keys). Boot = DOM (BIOS com pontilhado, barra de blocos, `D` = debug com tempo por comando), pulável, uma vez por carregamento (reload recomeça do zero: splash + boot). Shell = DOM com histórico ↑/↓, Tab, `help`/`ask`/`play`; ask = respostas prontas por palavra-chave (sem IA, sem API) com chips. Toda saída é animada por `cli-writer.ts`: linhas decodificam de ruído de blocos (rótulo aparece antes, valor depois; quadrados pintados em CSS sobre espaços mono para a tabela não desalinhar), prosa digita a ~45 car/s com pausas na pontuação depois de blocos "pensando", com cursor em bloco; chips/botões entram com keyframes. Prompt tem cursor em bloco próprio. Movimento reduzido = tudo instantâneo. Enter completa a escrita. Q no jogo volta ao shell. Arquivos: `src/data/cli.ts` (comandos, boot, ASK — fatos só do currículo, sem pronomes para Yuri), `src/scripts/cli-commands.ts` (parse/run puro), `cli-shell.ts` (janela + modos), `cli-splash.ts`, `cli-boot.ts`, `cli-term.ts`, `cli-writer.ts`, `game-host.ts`. Reload sempre volta ao topo (`Base.astro`: `scrollRestoration = 'manual'` em toda página; voltar/avançar restaura a posição salva no `pagehide`). Spec/plano em `docs/superpowers/`, referências em `docs/reference/bryangarage/cli-v2/` (só comportamento; não copiar texto/arte/código).
 
 ## Cena lime (12–30%) — estado atual
 
@@ -86,6 +93,7 @@ Todas via @fontsource, sem CDN.
 - `src/data/stacks.ts` — stacks 7-10 têm `// TODO confirmar`
 - 14 janelas de 2.0%, passo 0.84%
 - Copy imutável
+- EXPERIÊNCIA (entre a varredura lime e a grade): +80vh na cena lime (`XP_VH`/`XP_SHIFT` em `scenes.ts`; `LEGACY_MAP.lime` cresce `XP_SHIFT`, então 1 unidade legacy continua 1100vh). No flipbook, a varredura fica em `L(...)` e tudo da grade depois do bloco usa `LX(x) = L(x + XP_SHIFT)` (linhas, cards, paralaxe, saída, `setLive`). Um cartão lime largo por emprego (anos · cargo · empresa · uma linha do CV), mais recente primeiro: `XP_ROWS` em `src/data/timeline.ts` sai de `TL_JOBS` (`summary` = texto do currículo, ≤130 caracteres). `experience.ts` desenha cada quadro a partir de um relógio t (0..1, reversível): eyebrow digita, título decodifica, cada cartão abre da esquerda → direita, anos e empresa digitam com cursor em bloco, cargo decodifica, a linha passa por wipe; pausa; saem subindo em escada. A cópia animada é `aria-hidden`; leitor de tela lê a lista `sr-only` ao lado. Celular/movimento reduzido: o palco lime volta ao fluxo (antes ficava com altura 0 e os cards vazavam sobre a cena seguinte) — experiência primeiro, grade depois. Teste: `node scripts/xp-verify.mjs` (9 checagens; probe `window.__xp`: `yAt(t)`, `yLime(p legacy)`, `state()`).
 
 ## Cena snap (30–72%)
 
@@ -100,6 +108,9 @@ Todas via @fontsource, sem CDN.
 
 ## Testes e evidências
 
+- `npm run test:cli` — testes unitários do YF.CLI (parse, help, ask, play…) via esbuild + `node --test`
+- `node scripts/cli2-verify.mjs [url] [--only=S|T|G|R|A|L]` — YF.CLI v2 no navegador: splash/boot/reload (S), shell/ask (T), jogo (G), redimensionar (R), animações de escrita (A), seletor de idioma + contador real (L). Padrão `http://localhost:4321/`. Scripts de navegador precisam clicar `[data-lang="en"]` para passar do preloader
+- `node scripts/cli-verify.mjs http://localhost:4321/` — janela + jogo SHAFT RUNNER (arraste, fullscreen, SND, HUD, Q, mobile). `HEADED=1` mostra o navegador
 - `scripts/lime-pixels.mjs` — suíte por pixel (fill/stroke/chanfro/linhas/texto)
 - `scripts/lime-check.mjs` — checkpoints + 3 rotas de chegada
 - `scripts/lime-diag.mjs` — diagnóstico da cena

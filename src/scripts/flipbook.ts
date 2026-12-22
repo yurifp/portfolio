@@ -21,13 +21,18 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { splitChars, splitWords } from './main';
 import { mountDither, mountDitherIcon, type DitherHandle } from './dither';
-import { legacy, pos, sceneLen, LEGACY_MAP, type SceneId } from './scenes';
+import { legacy, pos, sceneLen, LEGACY_MAP, XP_SHIFT, type SceneId } from './scenes';
 import { activeWall } from './led-wall';
+import { activeTimeline, yFor, TL_IN, TL_RUN, TL_ZOOM, TL_OUT } from './timeline';
+import { mountExperience } from './experience';
 
 gsap.registerPlugin(ScrollTrigger);
 
 /* old storyboard number → new global position (per scene) */
 const H = legacy('hero'), L = legacy('lime'), S = legacy('snap'), W = legacy('work'), F = legacy('foot');
+/* lime AFTER the work-experience beat: same legacy numbers, shifted by
+   the beat (scenes.ts XP_SHIFT) — the takeover itself stays on L */
+const LX = (oldP: number) => L(oldP + XP_SHIFT);
 /* old duration → new duration, same px/vh rhythm */
 const dOf = (id: SceneId, d: number) => d * (sceneLen(id) / (LEGACY_MAP[id][1] - LEGACY_MAP[id][0]));
 const hD = (d: number) => dOf('hero', d);
@@ -37,9 +42,9 @@ const wD = (d: number) => dOf('work', d);
 const fD = (d: number) => dOf('foot', d);
 
 /* ignition wave window: starts while the hero content fades, the crest
-   lands deep inside the LED scene (local 0.3) */
+   lands ~90vh into the LED scene (local 0.225 of its 400vh) */
 const WAVE_START = pos('hero', 0.55);
-const WAVE_END = pos('led', 0.3);
+const WAVE_END = pos('led', 0.225);
 
 export function initFlipbook() {
   const stage = document.querySelector<HTMLElement>('[data-flip-stage]');
@@ -88,6 +93,22 @@ export function initFlipbook() {
   const workHeadChars = charsOf('[data-flip-frame="work"] h2[data-split="chars"]');
   const footCtaChars = charsOf('[data-flip-frame="foot"] a[data-split="chars"]');
 
+  /* only the live frame takes pointer events. Computed from the scroll
+     position on start/refresh too — onUpdate alone never fires at rest,
+     which left the hero (OPEN TERMINAL included) dead until a scroll */
+  const setLive = (p: number) => {
+    const live = p < H(0.118) ? 'hero'
+      : p >= H(0.118) && p < L(0.13) ? 'led'
+      : p >= L(0.13) && p < LX(0.295) ? 'lime'
+      : p >= S(0.3) && p < S(0.725) ? 'snap'
+      : p > F(0.93) ? 'foot' : '';
+    frames.forEach((f) => f.classList.toggle('is-live', f.dataset.flipFrame === live));
+  };
+
+  /* the LED rain is behind the HUD from the ignition wave until lime
+     takes the screen: the HUD sits on glass meanwhile (CSS data-hud-plate) */
+  const setRain = (p: number) => document.body.toggleAttribute('data-rain', p >= WAVE_START && p < L(0.132));
+
   const tl = gsap.timeline({
     defaults: { ease: 'none' },
     scrollTrigger: {
@@ -98,6 +119,7 @@ export function initFlipbook() {
       end: 'bottom bottom',
       scrub: 0.55,
       invalidateOnRefresh: true,
+      onRefresh: (self) => { setLive(self.progress); setRain(self.progress); },
       onUpdate(self) {
         filmScroll.progress = self.progress;
         const p = self.progress;
@@ -111,13 +133,8 @@ export function initFlipbook() {
         const g = Math.round(240 + (2 - 240) * mixT);
         const b = Math.round(235 + (16 - 235) * mixT);
         document.documentElement.style.setProperty('--hud-ink', `rgb(${r},${g},${b})`);
-        /* only the live frame takes pointer events */
-        const live = p < H(0.118) ? 'hero'
-          : p >= H(0.118) && p < L(0.13) ? 'led'
-          : p >= L(0.13) && p < L(0.295) ? 'lime'
-          : p >= S(0.3) && p < S(0.725) ? 'snap'
-          : p > F(0.93) ? 'foot' : '';
-        frames.forEach((f) => f.classList.toggle('is-live', f.dataset.flipFrame === live));
+        setLive(p);
+        setRain(p);
         /* the ignition wave + the lime sweep — scrubbed, perfectly
            reversible. The sweep (L 0.12→0.135) replaces the old
            straight-edge lime wipe: the wall paints a cell-quantized
@@ -132,6 +149,9 @@ export function initFlipbook() {
       },
     },
   });
+
+  setLive(tl.scrollTrigger?.progress ?? 0);
+  setRain(tl.scrollTrigger?.progress ?? 0);
 
   /* ============ HERO — visible at 0, exits in place ============ */
   gsap.set(heroFrame, { autoAlpha: 1 });
@@ -156,6 +176,30 @@ export function initFlipbook() {
   /* the lime sweep ends in flat lime; only then may the wall fade —
      fading mid-sweep would reveal full lime behind the rain region */
   tl.to(ledFrame, { autoAlpha: 0, duration: lD(0.005) }, L(0.135));
+
+  /* ============ CAREER TIMELINE on glass over the rain ============
+     The glass wipes in and boots like the terminal (TL_IN: header
+     decodes, the main line draws itself), the playhead travels 2020 →
+     now with the camera (TL_RUN — scroll down advances, up rewinds:
+     the tween's value IS the state), the camera pulls back until the
+     whole line fits (TL_ZOOM), then the glass lifts away before the
+     lime takeover. Each clock only calls the runtime; timeline.ts
+     owns every pixel. */
+  const timeline = activeTimeline();
+  if (timeline) {
+    const glass = timeline.root;
+    const led = (a: number) => pos('led', a);
+    const span = (w: [number, number]) => led(w[1]) - led(w[0]);
+    const intro = { t: 0 }, clock = { v: 0 }, zoom = { z: 0 };
+    gsap.set(glass, { autoAlpha: 0 });
+    tl.fromTo(glass,
+      { autoAlpha: 0, clipPath: 'inset(0% 100% 0% 0%)', y: 18 },
+      { autoAlpha: 1, clipPath: 'inset(0% 0% 0% 0%)', y: 0, duration: span(TL_IN) * 0.7, ease: 'power2.out' }, led(TL_IN[0]))
+      .fromTo(intro, { t: 0 }, { t: 1, duration: span(TL_IN), ease: 'none', onUpdate: () => timeline.intro(intro.t) }, led(TL_IN[0]))
+      .fromTo(clock, { v: 0 }, { v: 1, duration: span(TL_RUN), ease: 'none', onUpdate: () => timeline.render(clock.v) }, led(TL_RUN[0]))
+      .fromTo(zoom, { z: 0 }, { z: 1, duration: span(TL_ZOOM), ease: 'none', onUpdate: () => timeline.zoom(zoom.z) }, led(TL_ZOOM[0]))
+      .to(glass, { autoAlpha: 0, y: -28, duration: span(TL_OUT), ease: 'power2.in' }, led(TL_OUT[0]));
+  }
 
   /* ============ THE LIME SCENE ============
      Fail-loud + one-role-per-element (postmortem: the old build left
@@ -222,17 +266,34 @@ export function initFlipbook() {
        in the same flat lime, for the seamless handoff */
     tl.set(limeFrame, { autoAlpha: 1 }, L(0.12));
 
+    /* WORK EXPERIENCE: the beat between the takeover and the grid —
+       one clock, experience.ts draws every frame from it (reversible) */
+    const xpRoot = limeFrame.querySelector<HTMLElement>('[data-lime-xp]');
+    if (xpRoot) {
+      const xp = mountExperience(xpRoot);
+      const XA = L(0.135), XB = LX(0.135);
+      const clock = { t: 0 };
+      xp.render(0);
+      tl.fromTo(clock, { t: 0 }, { t: 1, duration: XB - XA, ease: 'none', onUpdate: () => xp.render(clock.t) }, XA);
+      /* probe (tests): scroll y for beat-local t, and the clock */
+      (window as unknown as { __xp?: unknown }).__xp = {
+        yAt: (t: number) => yFor(XA + t * (XB - XA)),
+        yLime: (oldP: number) => yFor(LX(oldP)), /* the lime grid's beats, after the shift */
+        state: () => ({ t: clock.t }),
+      };
+    }
+
     /* column lines draw top→bottom, staggered (7 lines, tighter
        stagger so the tail overlaps card 1 — no dead zone) */
     limeLines.forEach((line, i) => {
-      tl.fromTo(line, { scaleY: 0 }, { scaleY: 1, duration: lD(0.006) }, L(0.135 + i * 0.0008));
+      tl.fromTo(line, { scaleY: 0 }, { scaleY: 1, duration: lD(0.006) }, LX(0.135 + i * 0.0008));
     });
 
     /* eight entry windows, one per card, in board order (4 stats then
        4 tools; starts right after the lines — no dead zone) */
     const windowDur = lD(0.02);
     limeCards.forEach((unit, cardIdx) => {
-      const at = L(0.142 + cardIdx * 0.0084);
+      const at = LX(0.142 + cardIdx * 0.0084);
 
       /* 0–0.35 open: the REVEAL layer clip left→right (% units) */
       tl.fromTo(limeReveals[cardIdx],
@@ -268,15 +329,15 @@ export function initFlipbook() {
     const parallaxPx = Math.max(4, Math.min(8, innerWidth * 0.003));
     limeCards.forEach((card, i) => {
       const col = i % 2 === 0 ? 1 : -1;
-      tl.fromTo(card, { y: col * parallaxPx }, { y: col * -parallaxPx, duration: lD(0.016) }, L(0.274));
+      tl.fromTo(card, { y: col * parallaxPx }, { y: col * -parallaxPx, duration: lD(0.016) }, LX(0.274));
     });
 
     /* exit: cards up, wipe retracts up (stagger by column) */
     limeCards.forEach((card, i) => {
-      tl.to(card, { yPercent: -40, duration: lD(0.008) }, L(0.29 + (i % 7) * 0.0015));
+      tl.to(card, { yPercent: -40, duration: lD(0.008) }, LX(0.29 + (i % 7) * 0.0015));
     });
-    tl.to(limeFrame, { clipPath: 'inset(0% 0% 100% 0%)', duration: lD(0.01) }, L(0.29))
-      .to(limeFrame, { autoAlpha: 0, duration: lD(0.001) }, L(0.299));
+    tl.to(limeFrame, { clipPath: 'inset(0% 0% 100% 0%)', duration: lD(0.01) }, LX(0.29))
+      .to(limeFrame, { autoAlpha: 0, duration: lD(0.001) }, LX(0.299));
 
     /* settle: dither first frame + fonts can change layout */
     requestAnimationFrame(() => ScrollTrigger.refresh());
@@ -287,7 +348,7 @@ export function initFlipbook() {
     (window.__pageErrors = window.__pageErrors || []).push(msg);
     /* CSS base is the composed state — the scene still shows */
     tl.set(limeFrame, { autoAlpha: 1 }, L(0.12))
-      .to(limeFrame, { autoAlpha: 0, duration: lD(0.01) }, L(0.29));
+      .to(limeFrame, { autoAlpha: 0, duration: lD(0.01) }, LX(0.29));
   }
 
   /* ============ SNAP — the lime flipbook of cards ============ */

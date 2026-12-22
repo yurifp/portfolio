@@ -9,6 +9,13 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { initScramble, feedVelocity, currentVelocity } from './scramble';
 import { getAudioBus, setSoundEnabled, soundEnabled, initSoundState } from './audio';
+import { pageLoad, trackDocument, trackFonts } from './load-progress';
+
+/* mirror of the @fontsource imports at the top of global.css */
+const SITE_FONTS = [
+  '400 1em Rajdhani', '500 1em Rajdhani', '600 1em Rajdhani', '700 1em Rajdhani',
+  '400 1em "DM Sans"', '500 1em "DM Sans"', '400 1em "DM Mono"', '500 1em "DM Mono"',
+] as const;
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -595,116 +602,155 @@ function initPreloader() {
   const pctEl = pre.querySelector<HTMLElement>('.preloader__pct')!;
   const barFill = pre.querySelector<HTMLElement>('.preloader__bar-fill');
   const bootLines = [...pre.querySelectorAll<HTMLElement>('[data-boot-line]')];
-  const state = { p: 0 };
+  const gate = pre.querySelector<HTMLElement>('[data-lang-gate]');
+  const status = gate?.querySelector<HTMLElement>('[data-lang-status]') ?? null;
+  const root = document.documentElement;
+  /* the runtime is alive: the CSS give-up backstop stands down (a gate
+     waiting for a choice must not vanish on a timer) */
+  pre.classList.add('is-live');
 
   const sessionBooted = (() => {
     try { return sessionStorage.getItem('yf.boot') === '1'; } catch { return false; }
   })();
+  const navType = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
   const markBooted = () => {
     try { sessionStorage.setItem('yf.boot', '1'); } catch { /* private mode */ }
   };
 
-  const paint = () => {
-    pctEl.textContent = `${Math.round(state.p)}%`;
-    if (barFill) barFill.style.width = `${Math.round(state.p)}%`;
+  const finish = () => {
+    pre.remove();
+    root.classList.remove('is-loading');
+    unlockScroll();
+    ScrollTrigger.refresh();
+    document.body.dataset.ready = 'true';
+    dispatchEvent(new CustomEvent('field:ready'));
   };
 
-  const lift = (instant: boolean) => {
-    markBooted();
-    document.documentElement.classList.remove('is-loading');
-    const finish = () => {
-      pre.remove();
-      ScrollTrigger.refresh();
-      document.body.dataset.ready = 'true';
-      dispatchEvent(new CustomEvent('field:ready'));
-    };
-    if (instant || prefersReduced) {
-      finish();
-      return;
-    }
-    gsap.to(state, {
-      p: 100,
-      duration: 0.45,
-      ease: 'power2.in',
-      onUpdate: paint,
-      onComplete: () => {
-        gsap.to(pre, {
-          yPercent: -100,
-          duration: 0.9,
-          ease: 'power4.inOut',
-          onComplete: finish,
-        });
-      },
-    });
-  };
-
-  document.documentElement.classList.add('is-loading');
-
-  /* warm session: the boot already played — lift without theater */
-  if (sessionBooted) {
-    lift(true);
+  /* moving inside the site (warm session, not a reload): no theater */
+  if (sessionBooted && navType !== 'reload') {
+    finish();
     return;
   }
 
-  /* boot log lines rise behind a mask (CSS base = visible; reduced
-     or no-JS-split visitors simply see them) */
+  /* first visit or a reload: the field loads behind, the visitor picks a
+     language in front. Nothing scrolls until both are done. */
+  root.classList.add('is-loading');
+  lockScroll();
+  trackDocument();
+  trackFonts(SITE_FONTS);
+
   if (!prefersReduced && bootLines.length) {
     pre.querySelector('.preloader__log')?.classList.add('is-booting');
     gsap.set(bootLines, { yPercent: 110 });
-    gsap.to(bootLines, {
-      yPercent: 0,
-      duration: 0.5,
-      ease: 'power3.out',
-      stagger: 0.12,
-      delay: 0.15,
-    });
+    gsap.to(bootLines, { yPercent: 0, duration: 0.5, ease: 'power3.out', stagger: 0.12, delay: 0.15 });
   }
 
-  /* real signals: fonts + window load. (The hero "portrait" is a
-     CANVAS painted from an internal Image — it has no .complete/load
-     in the DOM, so it cannot be one of the signals.) */
-  let done = 0;
-  const TOTAL = 2;
-  let target = 8;
-  const glide = () => {
-    gsap.to(state, { p: target, duration: 0.5, ease: 'power2.out', overwrite: true, onUpdate: paint });
+  const say = (t: string) => {
+    if (status && status.textContent !== t) status.textContent = t;
   };
-  const signal = () => {
-    done += 1;
-    target = 8 + Math.round((done / TOTAL) * 87);
-    glide();
-    if (done >= TOTAL) lift(false);
+  let loaded = false;
+  let chosen: string | null = null;
+  let leaving = false;
+
+  const go = () => {
+    if (leaving) return;
+    leaving = true;
+    markBooted();
+    clearTimeout(giveUp);
+    document.removeEventListener('keydown', onKey, true);
+    if (prefersReduced) {
+      finish();
+      return;
+    }
+    gate?.classList.add('is-leaving');
+    gsap.to(pre, { yPercent: -100, duration: 0.9, ease: 'power4.inOut', delay: gate ? 0.4 : 0, onComplete: finish });
   };
-  state.p = 0;
-  gsap.to(state, { p: target, duration: 0.4, ease: 'power2.out', onUpdate: paint });
 
-  /* creep: while a signal is pending, the counter keeps crawling */
-  const creep = setInterval(() => {
-    if (done >= TOTAL) return;
-    if (target < 86) target += 3;
-    glide();
-  }, 420);
-
-  document.fonts?.ready.then(signal).catch(signal);
-  /* the module can execute AFTER window load already fired (warm
-     caches) — the event would never come; readyState closes that */
-  if (document.readyState === 'complete') signal();
-  else addEventListener('load', signal, { once: true });
-
-  /* hard fallback: never trap the user behind the curtain */
-  setTimeout(() => {
-    if (done < TOTAL) {
-      done = TOTAL;
-      lift(false);
+  /* the counter chases the REAL ratio (settled / tracked assets): eased,
+     never backwards, and never faster than ~1 s for the whole run */
+  let shown = 0;
+  let last = performance.now();
+  const paint = () => {
+    const v = Math.floor(shown);
+    pctEl.textContent = `${v}%`;
+    if (barFill) barFill.style.width = `${v}%`;
+  };
+  const loop = (now: number) => {
+    const dt = Math.min(64, now - last);
+    last = now;
+    const s = pageLoad.state();
+    const target = s.complete ? 100 : Math.min(99, s.ratio * 100);
+    if (prefersReduced) shown = target;
+    else if (shown < target) shown = Math.min(target, shown + Math.max((target - shown) * 0.08, dt * 0.07));
+    paint();
+    if (s.complete && shown >= 100) {
+      loaded = true;
+      if (chosen) go();
+      else say('Ready — choose to enter');
+      return;
     }
-  }, 6000);
-  /* the creep interval dies with the curtain */
-  new MutationObserver((_m, obs) => {
-    if (!document.contains(pre)) {
-      clearInterval(creep);
-      obs.disconnect();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  /* an asset that never answers must not hold the field forever */
+  const giveUp = setTimeout(() => pageLoad.force(), 10000);
+
+  /* ---- language gate ---- */
+  const opts = gate ? [...gate.querySelectorAll<HTMLButtonElement>('[data-lang]')] : [];
+  const isLocked = (b: HTMLElement) => b.getAttribute('aria-disabled') === 'true';
+  const choose = (b: HTMLButtonElement) => {
+    if (chosen || leaving) return;
+    if (isLocked(b)) {
+      say('Versão em português em breve — continue in English');
+      b.classList.remove('is-nope');
+      void b.offsetWidth;
+      b.classList.add('is-nope');
+      return;
     }
-  }).observe(document.body, { childList: true });
+    chosen = b.dataset.lang ?? 'en';
+    try { localStorage.setItem('yf.lang', chosen); } catch { /* private mode */ }
+    root.lang = chosen;
+    dispatchEvent(new CustomEvent('field:lang', { detail: chosen }));
+    gate?.classList.add('is-chosen');
+    b.classList.add('is-picked');
+    if (loaded) go();
+    else say('English — loading the field');
+  };
+  /* keys belong to the gate while it is up: ←/→/Tab move, Enter/Space pick */
+  function onKey(e: KeyboardEvent) {
+    if (!opts.length) return;
+    const i = opts.indexOf(document.activeElement as HTMLButtonElement);
+    const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp' || (e.key === 'Tab' && e.shiftKey);
+    if (back || ['ArrowRight', 'ArrowDown', 'Tab'].includes(e.key)) {
+      e.preventDefault();
+      opts[(Math.max(0, i) + (back ? opts.length - 1 : 1)) % opts.length].focus({ preventScroll: true });
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      choose(opts[Math.max(0, i)]);
+    } else if (e.key === 'PageDown' || e.key === 'PageUp' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+    }
+    e.stopPropagation();
+  }
+
+  if (gate && opts.length) {
+    gate.hidden = false;
+    const mark = (b: HTMLButtonElement) => opts.forEach((o) => o.classList.toggle('is-current', o === b));
+    opts.forEach((b) => {
+      b.addEventListener('click', () => choose(b));
+      b.addEventListener('focus', () => mark(b));
+    });
+    document.addEventListener('keydown', onKey, true);
+    const remembered = (() => {
+      try { return localStorage.getItem('yf.lang'); } catch { return null; }
+    })();
+    const first = opts.find((o) => o.dataset.lang === remembered && !isLocked(o)) ?? opts.find((o) => !isLocked(o)) ?? opts[0];
+    first.focus({ preventScroll: true });
+    mark(first);
+  } else {
+    chosen = root.lang || 'en';
+  }
 }
 
 /* wipe cover on internal navigation */

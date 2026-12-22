@@ -16,7 +16,10 @@ async function main() {
   await p.goto(URL, { waitUntil: 'networkidle' });
   /* the game lives in the YF.CLI window now: open it, let the boot play
      (or skip it with a key), ENTER mounts SHAFT RUNNER */
-  await p.waitForFunction(() => !document.querySelector('.preloader'), null, { timeout: 12000 });
+  /* the language gate holds the preloader until a language is picked */
+  const en = p.locator('[data-lang="en"]');
+  if (await en.count()) await en.click({ timeout: 8000 }).catch(() => {});
+  await p.waitForFunction(() => !document.querySelector('.preloader'), null, { timeout: 15000 });
   await p.locator('[data-cli-btn]').click();
   await p.waitForTimeout(2300);
   await p.keyboard.press('Enter');

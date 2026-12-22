@@ -1,5 +1,5 @@
 /* YF.CLI acceptance suite — node scripts/cli-verify.mjs [baseURL]
-   Covers: shell lifecycle (open/boot/idle/drag/fullscreen/close), boot
+   Covers: shell lifecycle (open/splash/boot/shell/drag/fullscreen/close), boot
    skip + session, sound proxy, game mount/keys/pause/Q, HUD lint (the
    old layout-verify core), hidden-tab pause, reduced-motion, mobile. */
 import { chromium } from 'playwright';
@@ -8,14 +8,27 @@ const URL = process.argv[2] || 'http://127.0.0.1:4322/';
 const results = [];
 const note = (id, pass, detail) => { results.push(!!pass); console.log((pass ? 'PASS' : 'FAIL') + ' ' + id + (detail ? ' — ' + detail : '')); };
 
+/* the language gate holds the preloader until a language is picked */
+const enter = async (p) => {
+  const en = p.locator('[data-lang="en"]');
+  if (await en.count()) await en.click({ timeout: 8000 }).catch(() => {});
+  await p.waitForFunction(() => !document.querySelector('.preloader'), null, { timeout: 15000 });
+};
+/* v2: open → splash (cold) → any key → boot → shell; warm → shell */
 const openAndBoot = async (p) => {
-  await p.waitForFunction(() => !document.querySelector('.preloader'), null, { timeout: 12000 });
+  await enter(p);
   await p.locator('[data-cli-btn]').click();
-  await p.waitForTimeout(2400); /* boot (cold) or straight idle (warm) */
+  await p.waitForTimeout(500);
+  if ((await p.evaluate(() => window.__cli.mode())) === 'splash') await p.keyboard.press('KeyB');
+  await p.waitForFunction(() => window.__cli.mode() === 'shell', null, { timeout: 4000 }).catch(() => {});
+};
+const playShaft = async (p) => {
+  await p.evaluate(() => window.__cli.run('play shaft'));
+  await p.waitForFunction(() => !!window.__game, null, { timeout: 8000 });
 };
 
 async function main() {
-  const b = await chromium.launch({ headless: false });
+  const b = await chromium.launch({ headless: process.env.HEADED !== '1' });
 
   /* ===== desktop shell ===== */
   {
@@ -28,14 +41,12 @@ async function main() {
 
     await openAndBoot(p);
     const mode1 = await p.evaluate(() => window.__cli.mode());
-    note('1. BOOT → IDLE (cold session)', mode1 === 'idle' || mode1 === 'boot', 'mode=' + mode1);
-    if (mode1 === 'boot') {
-      await p.waitForTimeout(1800);
-      note('2. BOOT termina sozinho', (await p.evaluate(() => window.__cli.mode())) === 'idle');
-    } else {
-      results.push(true); /* warm session: boot skipped counts as pass */
-      console.log('PASS 2. BOOT pulado (sessão quente)');
-    }
+    note('1. SPLASH → BOOT → SHELL (cold session)', mode1 === 'shell', 'mode=' + mode1);
+    await p.evaluate(() => window.__cli.close());
+    await p.waitForTimeout(450);
+    await p.evaluate(() => window.__cli.open());
+    await p.waitForTimeout(500);
+    note('2. Reabrir na mesma página pula o boot', (await p.evaluate(() => window.__cli.mode())) === 'shell');
 
     /* drag stays inside the viewport */
     const r0 = await p.evaluate(() => window.__cli.rect());
@@ -67,8 +78,7 @@ async function main() {
     note('5. SND espelha o toggle do site', snd.site === 'true' && snd.bars, JSON.stringify(snd));
 
     /* game mount + focus + kbd badge */
-    await p.keyboard.press('Enter');
-    await p.waitForFunction(() => !!window.__game, null, { timeout: 8000 });
+    await playShaft(p);
     const r = await p.evaluate(() => window.__cli.rect());
     await p.mouse.click(r.x + r.w / 2, r.y + r.h * 0.5);
     await p.waitForTimeout(300);
@@ -107,11 +117,11 @@ async function main() {
     await p.waitForTimeout(200);
     note('8. ABA OCULTA pausa', /RESUME/i.test(hid.foot), JSON.stringify(hid.foot));
 
-    /* Q → back to idle, game destroyed, focus released */
+    /* Q → back to the shell, game destroyed, focus released */
     await p.keyboard.press('KeyQ');
     await p.waitForTimeout(500);
     const back = await p.evaluate(() => ({ mode: window.__cli.mode(), game: !window.__game, gf: document.documentElement.classList.contains('game-focused') }));
-    note('9. Q volta ao CLI e destrói o jogo', back.mode === 'idle' && back.game && !back.gf, JSON.stringify(back));
+    note('9. Q volta ao CLI e destrói o jogo', back.mode === 'shell' && back.game && !back.gf, JSON.stringify(back));
 
     /* hero leaves → window auto-closes */
     await p.evaluate(() => scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * 0.25));
@@ -119,11 +129,14 @@ async function main() {
     const away = await p.evaluate(() => ({ mode: window.__cli.mode(), hidden: document.querySelector('[data-cli-window]').hidden }));
     note('10. Sair da hero fecha a janela', away.mode === 'closed' && away.hidden, JSON.stringify(away));
 
-    /* warm reload: no boot replay */
-    await p.evaluate(() => scrollTo(0, 0));
+    /* reload: the terminal starts from zero (splash), the page from the top */
     await p.reload({ waitUntil: 'networkidle' });
-    await openAndBoot(p);
-    note('11. Reload quente pula o boot', (await p.evaluate(() => window.__cli.mode())) === 'idle');
+    await enter(p);
+    await p.waitForFunction(() => !!window.__cli, null, { timeout: 12000 });
+    const atTop = await p.evaluate(() => Math.round(scrollY));
+    await p.locator('[data-cli-btn]').click();
+    await p.waitForTimeout(500);
+    note('11. Reload recomeça do zero (topo + splash)', atTop === 0 && (await p.evaluate(() => window.__cli.mode())) === 'splash', 'y=' + atTop);
 
     /* close via the ✕ (window already open from item 11) + aria */
     await p.locator('[data-cli-close]').click();
@@ -140,7 +153,7 @@ async function main() {
     const p = await ctx.newPage();
     await p.goto(URL, { waitUntil: 'networkidle' });
     await openAndBoot(p);
-    note('14. REDUCED MOTION: sem boot longo', (await p.evaluate(() => window.__cli.mode())) === 'idle');
+    note('14. REDUCED MOTION: sem boot longo', (await p.evaluate(() => window.__cli.mode())) === 'shell');
     await p.locator('[data-cli-close]').click().catch(() => {});
     await ctx.close();
   }
@@ -153,8 +166,7 @@ async function main() {
     p.on('pageerror', (e) => errs.push(String(e).slice(0, 120)));
     await p.goto(URL, { waitUntil: 'networkidle' });
     await openAndBoot(p);
-    await p.keyboard.press('Enter');
-    await p.waitForFunction(() => !!window.__game, null, { timeout: 8000 });
+    await playShaft(p);
     const mob = await p.evaluate(() => {
       const w = window.__cli.rect();
       const strip = document.querySelector('.cli-touch');

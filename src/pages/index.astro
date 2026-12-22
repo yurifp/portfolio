@@ -33,9 +33,11 @@ import { TOTAL_VH, sceneStart, sceneLen } from '../scripts/scenes';
   import { mountLEDField } from '../scripts/led-field';
   import { mountLedWall } from '../scripts/led-wall';
   import { initFlipbook } from '../scripts/flipbook';
+  import { mountTimeline } from '../scripts/timeline';
   import { sceneStart, sceneLen } from '../scripts/scenes';
   import { initGameHost } from '../scripts/game-host';
   import { mountCli } from '../scripts/cli-shell';
+  import { mountTerm } from '../scripts/cli-term';
 
   const portrait = document.querySelector<HTMLCanvasElement>('[data-portrait]');
   if (portrait) mountPortrait(portrait, { imageUrl: '/images/portrait.jpg' });
@@ -58,6 +60,10 @@ import { TOTAL_VH, sceneStart, sceneLen } from '../scripts/scenes';
   /* LED wall — the matrix page between hero and lime */
   const wallCanvas = document.querySelector<HTMLCanvasElement>('[data-led-wall]');
   if (wallCanvas) mountLedWall(wallCanvas);
+  /* the career timeline on glass over the rain — mounted before the
+     film so the film can scrub it */
+  const tlRoot = document.querySelector<HTMLElement>('[data-tl]');
+  if (tlRoot) mountTimeline(tlRoot);
 
   if (led) {
     /* dissolve at old-global 0.09–0.12 = hero-local 0.75–1.0: feed the
@@ -81,6 +87,7 @@ import { TOTAL_VH, sceneStart, sceneLen } from '../scripts/scenes';
   /* YF.CLI — the single terminal window in the hero (game registers itself) */
   initGameHost();
   mountCli();
+  mountTerm();
   /* force one pass of every scroll-driven updater (film bands, wave
      ignition) so a mid-page load composes correctly without a nudge */
   dispatchEvent(new Event('scroll'));

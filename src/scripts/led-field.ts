@@ -16,6 +16,7 @@
 
 /* ---------- scale: ONE number to tune the whole comet ---------- */
 const LED_SCALE = 0.5; /* halves brush radius AND trail lifetime */
+const BRUSH_SCALE = 0.6; /* brush radius only — trail lifetime unchanged */
 
 /* ---------- hold-to-charge / release-to-burst ----------
    Left-button hold anywhere in the hero charges (radius shrinks,
@@ -206,7 +207,7 @@ function paintLight() {
 /* ---------- brush stamping ---------- */
 function brushR() {
   const hr = host!.getBoundingClientRect();
-  return Math.max(56, Math.min(140, Math.min(hr.width, hr.height) * 0.10)) * LED_SCALE * radiusFactor;
+  return Math.max(56, Math.min(140, Math.min(hr.width, hr.height) * 0.10)) * LED_SCALE * BRUSH_SCALE * radiusFactor;
 }
 function stamp(cx: number, cy: number) {
   if (!host) return;

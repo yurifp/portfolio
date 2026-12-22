@@ -10,7 +10,8 @@
     "preview": "astro preview",
     "preview:static": "npm run build:static && astro preview",
     "og": "node scripts/generate-og.mjs",
-    "astro": "astro"
+    "astro": "astro",
+    "test:cli": "esbuild scripts/tests/cli-commands.test.ts scripts/tests/load-progress.test.ts scripts/tests/timeline.test.ts --bundle --platform=node --format=esm --outdir=.cache/tests --out-extension:.js=.mjs --log-level=warning && node --test .cache/tests/cli-commands.test.mjs .cache/tests/load-progress.test.mjs .cache/tests/timeline.test.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^6.0.6",

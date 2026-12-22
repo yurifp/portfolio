@@ -1,0 +1,192 @@
+---
+/*
+  CAREER TIMELINE — frosted glass over the LED rain.
+
+  MAIN LINE (the sacred timeline): ONE connected luminous strand from
+  2017 to NOW — lit up to the playhead, the org written inside it along
+  each job, a station (diamond + date + role) where each job begins.
+  BRANCHES (secondary lines): the degree — forks off in 2017, runs
+  beside the strand, merges back after graduating — and thin lines that
+  end in a card (work inside a job goes down, projects and recognition
+  go up). Every text over the rain sits on a glass plate.
+
+  The plot is a fixed window; the WORLD inside it is wider and slides
+  under a playhead that stays at the centre. Every x is a date in
+  DISPLAY years — warp(date): 2017 → 2020 is a time skip, the quiet
+  years squeezed ×12 so they scroll by fast while the strand runs on
+  unbroken — and CSS places things at (display year - origin) × --ppy px; timeline.ts sets --ppy,
+  slides the world and writes every scroll-driven state (render(v, z)).
+  DOM order is chronological (stations and cards interleaved), so
+  screen readers and the phone list read it in time.
+*/
+import { TL_JOBS, TL_BRANCHES, TL_STUDY, TL_NOW_STATION, TL_LINE_START } from '../data/timeline';
+import { TL_ORIGIN, TL_WORLD_END, TL_SKIP, warp } from '../scripts/timeline-math';
+
+const years: { y: number; skip: boolean }[] = [];
+for (let y = Math.ceil(TL_ORIGIN); y <= Math.floor(TL_WORLD_END); y++) years.push({ y, skip: y > TL_SKIP.from && y < TL_SKIP.to });
+const SKIP_TAG = `» TIME SKIP · ×${TL_SKIP.rate}`;
+const SKIP_YEARS = years.filter((y) => y.skip).map(({ y }) => `'${String(y).slice(2)}`).join(' · ');
+
+type Item =
+  | { kind: 'station'; at: number; id: string; role: string; org: string; span: string }
+  | { kind: 'study'; at: number; s: (typeof TL_STUDY)[number] }
+  | { kind: 'card'; at: number; b: (typeof TL_BRANCHES)[number] };
+const items: Item[] = [
+  ...TL_STUDY.map((s) => ({ kind: 'study' as const, at: s.start, s })),
+  ...TL_JOBS.map((j) => ({ kind: 'station' as const, at: j.start, id: j.id, role: j.role, org: j.org, span: j.span })),
+  ...TL_BRANCHES.map((b) => ({ kind: 'card' as const, at: b.at, b })),
+].sort((a, z) => a.at - z.at);
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const stamp = (d: number) => {
+  const t = Math.floor(d * 12 + 1e-10);
+  return `${MONTHS[((t % 12) + 12) % 12]} ${Math.floor(t / 12)}`;
+};
+const CELLS = Array.from({ length: 24 }, (_, i) => i);
+const EYEBROW = 'Career timeline · 2017 → now';
+const HINT = 'Scroll ↓ advance · ↑ rewind';
+---
+<section class="tl" data-tl aria-label="Career timeline, 2017 to now">
+  <header class="tl__head">
+    <p class="tl__eyebrow mono-tiny"><i class="tl__sq" aria-hidden="true"></i><span data-tl-eyebrow data-tl-label={EYEBROW}>{EYEBROW}</span></p>
+    <div class="tl__daterow" aria-hidden="true">
+      <p class="tl__date" data-tl-date>DEC 2016</p>
+      <p class="tl__skip-tag mono-tiny" data-tl-skip-tag>{SKIP_TAG}</p>
+    </div>
+    <p class="tl__hint mono-tiny" aria-hidden="true"><span data-tl-hint data-tl-label={HINT}>{HINT}</span></p>
+  </header>
+
+  <div class="tl__plot" data-tl-plot>
+    <div class="tl__view">
+    <div class="tl__world" data-tl-world>
+      <div class="tl__years" aria-hidden="true">
+        {years.map(({ y, skip }) =>
+          skip ? (
+            <span class="tl__year tl__year--skip" data-tl-year={y} style={`--d:${warp(y)}`}></span>
+          ) : (
+            <span class="tl__year" data-tl-year={y} style={`--d:${warp(y)}`}><b>{y}</b></span>
+          ),
+        )}
+      </div>
+
+      <svg class="tl__svg" aria-hidden="true" focusable="false">
+        <defs><clipPath id="tl-study-clip" data-tl-study-clip><rect x="0" y="-50" width="0" height="4000" /></clipPath></defs>
+        {TL_STUDY.map((st) => (
+          <g>
+            <path class="tl__branch-ghost tl__study-ghost" data-tl-study-ghost={st.id} />
+            <path class="tl__branch tl__study-path" data-tl-study-path={st.id} clip-path="url(#tl-study-clip)" />
+          </g>
+        ))}
+        {TL_BRANCHES.map((b) => (
+          <g>
+            <path class="tl__branch-ghost" data-tl-ghost={b.slug} />
+            <path class="tl__branch" data-tl-branch={b.slug} pathLength="1" />
+          </g>
+        ))}
+      </svg>
+
+      <div class="tl__band" aria-hidden="true" style={`--ls:${warp(TL_LINE_START)}; --k0:${warp(TL_SKIP.from)}; --k1:${warp(TL_SKIP.to)}`}>
+        <span class="tl__warp"></span>
+        <span class="tl__strand" data-tl-strand></span>
+        <span class="tl__lit" data-tl-lit>
+          <i class="tl__flow"></i>
+          <i class="tl__skip-zone"></i>
+          {TL_JOBS.map((j) => (
+            <b class="tl__seg-label" data-tl-seg={j.id} style={`--d0:${warp(j.start)}; --fill:0`}>{j.org}</b>
+          ))}
+        </span>
+        <span class="tl__origin" data-tl-origin></span>
+        <span class="tl__band-ghost"></span>
+        <span class="tl__next" data-tl-next><i></i><i></i><i></i></span>
+      </div>
+
+      {/* the skipped years, named once on glass under the fold (their gridlines stay, squeezed) */}
+      <span class="tl__plate tl__skip-note" data-tl-skip aria-hidden="true" style={`--k0:${warp(TL_SKIP.from)}; --k1:${warp(TL_SKIP.to)}`}>
+        <b class="tl__skip-title mono-tiny">» TIME SKIP ×{TL_SKIP.rate}</b>
+        <b class="tl__skip-years mono-tiny">{SKIP_YEARS}</b>
+      </span>
+
+      <ol class="tl__events">
+        {items.map((it) =>
+          it.kind === 'station' ? (
+            <li class="tl__station" data-tl-station={it.id} style={`--d:${warp(it.at)}`}>
+              <i class="tl__diamond" aria-hidden="true"></i>
+              <div class="tl__plate">
+                <p class="tl__st-date mono-tiny" data-tl-label={stamp(it.at)}>{stamp(it.at)}</p>
+                <p class="tl__st-role" data-tl-label={it.role}>{it.role}</p>
+                <p class="tl__st-org mono-tiny" data-tl-type={it.span}>{it.span}</p>
+                <p class="tl__st-where">{it.org}</p>
+              </div>
+            </li>
+          ) : it.kind === 'study' ? (
+            <li class="tl__study" data-tl-study={it.s.id} style={`--d0:${warp(it.s.start)}; --d1:${warp(it.s.end)}`}>
+              <div class="tl__plate tl__study-head">
+                <p class="tl__st-date mono-tiny" data-tl-label={it.s.span}>{it.s.span}</p>
+                <p class="tl__st-role" data-tl-label={it.s.title}>{it.s.title}</p>
+                <p class="tl__st-org mono-tiny" data-tl-type={it.s.org}>{it.s.org}</p>
+              </div>
+              <div class="tl__plate tl__study-end">
+                <i class="tl__diamond" aria-hidden="true"></i>
+                <p class="tl__st-date mono-tiny" data-tl-label={stamp(it.s.end - 0.5 / 12)}>{stamp(it.s.end - 0.5 / 12)}</p>
+                <p class="tl__st-org mono-tiny" data-tl-type={it.s.done}>{it.s.done}</p>
+              </div>
+            </li>
+          ) : (
+            <li class={`tl__twig tl__twig--${it.b.side}`} style={`--d:${warp(it.b.at)}`}>
+              {(() => {
+                const b = it.b;
+                const attrs = {
+                  class: 'tl__card',
+                  'data-tl-dot': b.slug,
+                  'data-title': b.title,
+                  'data-meta': b.meta,
+                  'data-desc': b.desc,
+                  'data-img': `/images/work/${b.slug}.webp`,
+                  tabindex: -1,
+                };
+                const inner = (
+                  <Fragment>
+                    <span class="tl__thumb" aria-hidden="true">
+                      <img src={`/images/work/${b.slug}.webp`} alt="" width="320" height="200" decoding="async" />
+                      <span class="tl__cells">{CELLS.map(() => <i></i>)}</span>
+                    </span>
+                    <span class="tl__card-name" data-tl-label={b.title}>{b.title}</span>
+                    <span class="tl__card-sub mono-tiny" data-tl-type={b.meta.split(' · ')[0]}>{b.meta.split(' · ')[0]}</span>
+                  </Fragment>
+                );
+                return b.href ? (
+                  <a {...attrs} href={b.href} aria-label={`${b.title} — ${b.meta} — view work`}>{inner}</a>
+                ) : (
+                  <button {...attrs} type="button" aria-label={`${b.title} — ${b.meta} — case study soon`}>{inner}</button>
+                );
+              })()}
+              <p class="tl__twig-desc">{it.b.desc}</p>
+            </li>
+          ),
+        )}
+        <li class="tl__station tl__station--now" data-tl-station="now" data-tl-now>
+          <i class="tl__diamond" aria-hidden="true"></i>
+          <div class="tl__plate">
+            <p class="tl__st-date mono-tiny" data-tl-label="NOW">NOW</p>
+            <p class="tl__st-role" data-tl-label={TL_NOW_STATION.role}>{TL_NOW_STATION.role}</p>
+            <p class="tl__st-org mono-tiny" data-tl-type={TL_NOW_STATION.org}>{TL_NOW_STATION.org}</p>
+          </div>
+        </li>
+      </ol>
+    </div>
+    </div>
+
+    <div class="tl__playhead" data-tl-playhead aria-hidden="true">
+      <i class="tl__knob"></i>
+      <i class="tl__caret"></i>
+    </div>
+
+    <div class="tl__detail" data-tl-card aria-hidden="true">
+      <div class="tl__detail-img"><img data-tl-card-img src={`/images/work/${TL_BRANCHES[0].slug}.webp`} alt="" width="320" height="200" decoding="async" /></div>
+      <p class="tl__detail-meta mono-tiny" data-tl-card-meta></p>
+      <p class="tl__detail-title" data-tl-card-title></p>
+      <p class="tl__detail-desc" data-tl-card-desc></p>
+      <span class="tl__detail-pill mono-tiny" data-tl-card-pill></span>
+    </div>
+  </div>
+</section>

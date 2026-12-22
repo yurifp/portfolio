@@ -1,47 +1,42 @@
 /*
-  YF.CLI SHELL — one compact CRT window in the hero.
+  YF.CLI v2 SHELL — one terminal window in the hero.
 
-  Modes: closed → boot → idle → game (Lote 2) → idle. The shell owns the
-  chrome (open/close, drag, fullscreen, resize handle, sound proxy), the
-  boot BIOS sequencer, the idle pixel screen (logo + prompt + telemetry
-  sparklines) and the CRT overlay. The game module is mounted INTO the
-  same screen by the game host — one window, one life.
+  Modes: closed → splash → boot → shell ↔ ask, and game (play shaft).
+  This file owns the window chrome (open/close, drag, fullscreen, resize,
+  sound proxy, hero auto-close), the mode machine and the telemetry the
+  splash charts read. The splash art lives in cli-splash.ts, the BIOS in
+  cli-boot.ts, the interactive terminal in cli-term.ts. The game host
+  mounts SHAFT RUNNER into the same screen.
 */
 import { gsap } from 'gsap';
-import { F35 } from '../games/shaft-runner/data';
 import { sceneStart, sceneLen } from './scenes';
+import { createSplash, type SplashData } from './cli-splash';
+import { createBtnLabel } from './cli-btn';
+import { runBoot, type BootHandle } from './cli-boot';
 
-/* palette — the phosphor ramp we already use everywhere */
-const C_BG = '#020a04';
-const C_DIM = '#0f7a2a';
-const C_MID = '#2cff4a';
-const C_HI = '#d6ffd9';
-const C_LIME = '#9df133';
+export type Mode = 'closed' | 'splash' | 'boot' | 'shell' | 'ask' | 'game';
 
-/* logical pixel screen (the boot/idle canvas) */
-const PW = 240;
-const PH = 150;
-
-type Mode = 'closed' | 'boot' | 'idle' | 'game';
-
-const BOOT_LINES = [
-  'YF.BIOS v1.0 — 640K OK',
-  'MOUNT /hero .......... OK',
-  'DITHER CORE 8x8 ...... OK',
-  'LED FIELD 300vh ...... OK',
-  'AUDIO SYNTH .......... --',
-  'SHAFT RUNNER ......... READY',
-];
-/* ms between lines — brisk, the reference lingers far longer */
-const BOOT_STEP = 210;
+const MODE_LABEL: Record<Mode, string> = {
+  closed: 'standby', splash: 'standby', boot: 'boot', shell: 'shell', ask: 'ask', game: 'shaft runner',
+};
+const FOOT: Partial<Record<Mode, string>> = {
+  splash: 'ANY KEY — BOOT · ESC — CLOSE',
+  boot: 'ANY KEY — SKIP · D — DEBUG',
+  shell: 'HELP · ASK · PLAY SHAFT · ESC — CLOSE',
+  ask: '↑/↓ PICK · ENTER ASK · EXIT — BACK',
+};
+/* booted once in THIS page load — a reload starts from zero on purpose */
+let bootedOnce = false;
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* keys that belong to the game — while it is mounted they must never
    scroll the page, focused or not */
 const GAME_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space', 'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyX', 'KeyP', 'KeyQ', 'Enter']);
+const NOT_A_TRIGGER = new Set(['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'CapsLock', 'Escape']);
 
-interface Shell {
+/* the object the game host receives (shape kept from v1) */
+export interface Shell {
   root: HTMLElement;
   btn: HTMLButtonElement;
   win: HTMLElement;
@@ -51,13 +46,6 @@ interface Shell {
   kbd: HTMLElement;
   status: HTMLElement;
   mode: Mode;
-  bootT0: number;
-  raf: number;
-  msSeries: number[];
-  scrSeries: number[];
-  lastFrame: number;
-  lastSample: number;
-  dragged: boolean;
   fs: boolean;
   open(): void;
   close(): void;
@@ -66,69 +54,92 @@ interface Shell {
   fromGame(): void;
 }
 
+/* the interactive terminal plugs in here (cli-term.ts) */
+export interface TermHooks {
+  enter(mode: 'shell' | 'ask'): void;
+  submit(line: string): void;
+  note(text: string): void;
+  lines(): string[];
+  blur(): void;
+  typing(): boolean;
+  flush(): void;
+}
+
 let shell: Shell | null = null;
-/* Lote 2 hooks — the game host registers itself here */
+let term: TermHooks | null = null;
+let debugMode = false;
 let gameMount: ((sh: Shell) => void) | null = null;
 let gameDestroy: (() => void) | null = null;
+
 export function registerGame(mount: (sh: Shell) => void, destroy: () => void) {
   gameMount = mount;
   gameDestroy = destroy;
 }
-
-/* ---------- pixel text (3×5 font, scaled) ---------- */
-function text(
-  x2: CanvasRenderingContext2D,
-  s: string,
-  x: number,
-  y: number,
-  color: string,
-  k = 1,
-) {
-  let cx = x;
-  for (const ch of s.toUpperCase()) {
-    const g = F35[ch] || F35[' '];
-    x2.fillStyle = color;
-    for (let r = 0; r < 5; r++)
-      for (let c = 0; c < 3; c++)
-        if (g[r][c] === '1') x2.fillRect((cx + c) * k, (y + r) * k, k, k);
-    cx += 4;
-  }
+export function registerTerm(t: TermHooks) {
+  term = t;
 }
-function textW(s: string, k = 1) {
-  return s.length * 4 * k - k;
-}
+export const cliDebug = () => debugMode;
+export const cliShell = () => shell;
 
 export function mountCli() {
-  const root = document.querySelector<HTMLElement>('[data-cli-root]');
-  const win = document.querySelector<HTMLElement>('[data-cli-window]');
-  const btn = document.querySelector<HTMLButtonElement>('[data-cli-btn]');
-  const screen = document.querySelector<HTMLElement>('[data-cli-screen]');
-  const canvas = document.querySelector<HTMLCanvasElement>('[data-cli-canvas]');
-  if (!root || !win || !btn || !screen || !canvas) return;
+  const rootQ = document.querySelector<HTMLElement>('[data-cli-root]');
+  const winQ = document.querySelector<HTMLElement>('[data-cli-window]');
+  const btnQ = document.querySelector<HTMLButtonElement>('[data-cli-btn]');
+  const screenQ = document.querySelector<HTMLElement>('[data-cli-screen]');
+  const canvasQ = document.querySelector<HTMLCanvasElement>('[data-cli-canvas]');
+  if (!rootQ || !winQ || !btnQ || !screenQ || !canvasQ) return;
+  /* non-null from here on — hoisted function declarations below can't
+     see the guard's narrowing, typed consts can */
+  const root: HTMLElement = rootQ;
+  const win: HTMLElement = winQ;
+  const btn: HTMLButtonElement = btnQ;
+  const screen: HTMLElement = screenQ;
+  const canvas: HTMLCanvasElement = canvasQ;
   const foot = win.querySelector<HTMLElement>('[data-cli-foot]')!;
   const kbd = win.querySelector<HTMLElement>('[data-cli-kbd]')!;
   const status = win.querySelector<HTMLElement>('[data-cli-status]')!;
-
-  canvas.width = PW * 2;
-  canvas.height = PH * 2;
-  const x2 = canvas.getContext('2d')!;
-  x2.imageSmoothingEnabled = false;
+  const titleMode = win.querySelector<HTMLElement>('[data-cli-title-mode]')!;
+  const bootEl = win.querySelector<HTMLElement>('[data-cli-boot]')!;
+  const termEl = win.querySelector<HTMLElement>('[data-cli-term]')!;
 
   /* the window must NOT live inside the flip frame: the film scales its
      frames (transform → stacking context), which would trap our fixed
      window under the nav and warp position:fixed itself. Body it goes. */
   document.body.appendChild(win);
 
+  /* the button's label arrives like terminal output: noise while the page
+     gets ready, then it decodes. Restarted when the curtain lifts, so the
+     visitor sees it resolve (behind the curtain it would play unseen) */
+  const label = createBtnLabel(btn, reduced);
+  label.load('OPEN TERMINAL >_');
+  const entered = () => {
+    if (shell?.mode && shell.mode !== 'closed') return;
+    label.load('OPEN TERMINAL >_');
+    void label.resolve();
+  };
+  if (document.body.dataset.ready === 'true') entered();
+  else addEventListener('field:ready', entered, { once: true });
+
+  const splash = createSplash(canvas, reduced);
+  let boot: BootHandle | null = null;
+  let raf = 0;
+  let lastFrame = 0;
+  let lastSample = 0;
+
+  /* ---------- telemetry for the splash charts ---------- */
+  const tele: SplashData = { frameMs: [], latSeries: [], ioMs: [], keySeries: [], keyTotal: 0 };
+  let keysSince = 0;
+  let frameSum = 0, frameN = 0;
+  const flip = () => (window as unknown as { __flipbook?: { progress(): number } }).__flipbook;
+  const readIo = () => {
+    tele.ioMs = performance.getEntriesByType('resource').map((r) => Math.round((r as PerformanceResourceTiming).duration));
+  };
+  addEventListener('keydown', () => { keysSince++; tele.keyTotal++; }, { passive: true });
+
+
   shell = {
     root, btn, win, screen, canvas, foot, kbd, status,
     mode: 'closed',
-    bootT0: 0,
-    raf: 0,
-    msSeries: [],
-    scrSeries: [],
-    lastFrame: 0,
-    lastSample: 0,
-    dragged: false,
     fs: false,
     open,
     close,
@@ -137,26 +148,21 @@ export function mountCli() {
     fromGame,
   };
 
-  const booted = (() => {
-    try { return sessionStorage.getItem('yf.cli-boot') === '1'; } catch { return false; }
-  })();
-
   function open() {
     if (shell!.mode !== 'closed') return;
     win.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
-    btn.textContent = 'CLOSE TERMINAL ×';
+    label.set('CLOSE TERMINAL ×');
     win.focus({ preventScroll: true });
-    if (reduced) {
-      setMode(booted ? 'idle' : 'boot');
-    } else {
+    setMode(bootedOnce ? 'shell' : 'splash');
+    place();
+    if (!reduced) {
+      /* beside the text it slides out sideways, from the column's edge */
+      const side = win.classList.contains('is-beside');
       gsap.fromTo(
         win,
-        { clipPath: 'inset(0 0 100% 0)', y: 14, autoAlpha: 1 },
-        {
-          clipPath: 'inset(0 0 0% 0)', y: 0, duration: 0.45, ease: 'power3.out',
-          onComplete: () => setMode(booted ? 'idle' : 'boot'),
-        },
+        side ? { clipPath: 'inset(0 0 0 100%)', x: 18, autoAlpha: 1 } : { clipPath: 'inset(0 0 100% 0)', y: 14, autoAlpha: 1 },
+        { clipPath: 'inset(0 0 0 0%)', x: 0, y: 0, duration: 0.45, ease: 'power3.out' },
       );
     }
   }
@@ -164,169 +170,149 @@ export function mountCli() {
   function close(instant = false) {
     if (shell!.mode === 'closed') return;
     if (shell!.mode === 'game') gameDestroy?.();
+    boot?.cancel();
+    boot = null;
+    term?.blur();
     const finish = () => {
       win.hidden = true;
       btn.setAttribute('aria-expanded', 'false');
-      btn.textContent = 'OPEN TERMINAL >_';
+      label.set('OPEN TERMINAL >_');
       setMode('closed');
       gsap.set(win, { clearProps: 'clipPath,transform,opacity' });
     };
     if (instant || reduced) {
       finish();
     } else {
-      gsap.to(win, {
-        clipPath: 'inset(0 0 100% 0)', y: 10, duration: 0.3, ease: 'power3.in',
-        onComplete: finish,
-      });
+      shell!.mode = 'closed'; /* stop routing keys during the outro */
+      const side = win.classList.contains('is-beside');
+      gsap.to(win, { ...(side ? { clipPath: 'inset(0 0 0 100%)', x: 12 } : { clipPath: 'inset(0 0 100% 0)', y: 10 }), duration: 0.3, ease: 'power3.in', onComplete: finish });
     }
   }
 
   function setMode(m: Mode) {
     shell!.mode = m;
-    if (m !== 'game') {
-      shell!.canvas.style.display = '';
-    }
+    win.dataset.mode = m;
+    titleMode.textContent = '· ' + MODE_LABEL[m];
+    status.dataset.on = String(m !== 'closed');
+    bootEl.hidden = m !== 'boot';
+    termEl.hidden = !(m === 'shell' || m === 'ask');
+    /* the game changes the window's height: re-seat it once laid out */
+    if (m !== 'closed') requestAnimationFrame(() => requestAnimationFrame(place));
+    if (FOOT[m]) foot.textContent = FOOT[m]!;
+
     if (m === 'boot') {
-      shell!.bootT0 = performance.now();
-      foot.textContent = 'BOOT — ANY KEY SKIPS';
-      status.dataset.on = 'true';
-    } else if (m === 'idle') {
-      try { sessionStorage.setItem('yf.cli-boot', '1'); } catch { /* private */ }
-      foot.textContent = 'ANY KEY — PLAY · ESC — CLOSE';
-      status.dataset.on = 'true';
+      boot?.cancel();
+      boot = runBoot(bootEl, reduced, () => {
+        bootedOnce = true;
+        boot = null;
+        if (shell!.mode === 'boot') setMode('shell');
+      });
     }
-    if (m !== 'closed' && !shell!.raf) {
-      shell!.lastFrame = performance.now();
-      shell!.raf = requestAnimationFrame(loop);
+    if (m === 'shell' || m === 'ask') term?.enter(m);
+
+    if (m === 'splash' && !raf) {
+      splash.reset();
+      readIo();
+      lastFrame = performance.now();
+      raf = requestAnimationFrame(loop);
     }
-    if (m === 'closed' && shell!.raf) {
-      cancelAnimationFrame(shell!.raf);
-      shell!.raf = 0;
+    if (m !== 'splash' && raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
     }
   }
 
   function toGame() {
     if (!gameMount) {
+      term?.submit('');
       foot.textContent = 'SHAFT RUNNER MODULE NOT LOADED';
       return;
     }
+    term?.blur();
     setMode('game');
-    foot.textContent = 'BOOTING SHAFT RUNNER…';
-    gameMount({
-      win, screen, canvas, foot, kbd, status,
-      root: shell!.root, btn: shell!.btn, mode: shell!.mode,
-      raf: shell!.raf, bootT0: shell!.bootT0, msSeries: shell!.msSeries,
-      scrSeries: shell!.scrSeries, lastFrame: shell!.lastFrame, lastSample: shell!.lastSample,
-      dragged: shell!.dragged, fs: shell!.fs,
-      open, close, setMode, toGame, fromGame,
-    });
+    gameMount(shell!);
   }
 
   function fromGame() {
     gameDestroy?.();
-    setMode('idle');
+    setMode('shell');
+    term?.note('back from the shaft. type help for commands.');
   }
 
-  /* ---------- the screen loop (boot + idle share one canvas) ---------- */
+  /* ---------- splash loop: telemetry + charts ---------- */
   function loop(now: number) {
-    shell!.raf = 0;
-    if (shell!.mode === 'closed' || document.hidden) return;
-    const dt = now - shell!.lastFrame;
-    shell!.lastFrame = now;
-    /* telemetry samples at ~8 Hz */
-    if (now - shell!.lastSample > 125) {
-      shell!.lastSample = now;
-      shell!.msSeries.push(Math.min(60, dt));
-      if (shell!.msSeries.length > 48) shell!.msSeries.shift();
-      const fb = (window as unknown as { __flipbook?: { progress(): number } }).__flipbook;
-      shell!.scrSeries.push(fb ? fb.progress() : 0);
-      if (shell!.scrSeries.length > 48) shell!.scrSeries.shift();
+    raf = 0;
+    if (shell!.mode !== 'splash' || document.hidden) return;
+    const dt = now - lastFrame;
+    lastFrame = now;
+    const ms = Math.min(60, dt);
+    tele.frameMs.push(ms);
+    if (tele.frameMs.length > 240) tele.frameMs.shift();
+    frameSum += ms;
+    frameN++;
+    if (now - lastSample > 125) {
+      lastSample = now;
+      tele.keySeries.push(keysSince);
+      keysSince = 0;
+      if (tele.keySeries.length > 48) tele.keySeries.shift();
+      tele.latSeries.push(frameN ? frameSum / frameN : 16.7);
+      frameSum = 0;
+      frameN = 0;
+      if (tele.latSeries.length > 48) tele.latSeries.shift();
+      if (tele.keySeries.length % 16 === 0) readIo();
     }
-
-    if (shell!.mode === 'boot') drawBoot(now);
-    else if (shell!.mode === 'idle') drawIdle(now);
-    /* 'game' renders itself on its own canvas */
-
-    if (shell!.mode !== 'closed') shell!.raf = requestAnimationFrame(loop);
+    splash.draw(now, tele);
+    raf = requestAnimationFrame(loop);
   }
-
-  function frame() {
-    x2.fillStyle = C_BG;
-    x2.fillRect(0, 0, PW * 2, PH * 2);
-    x2.save();
-    x2.scale(2, 2);
-  }
-
-  function drawBoot(now: number) {
-    const el = now - shell!.bootT0;
-    const done = Math.min(BOOT_LINES.length, Math.floor(el / BOOT_STEP));
-    frame();
-    text(x2, 'YF.BIOS', 8, 8, C_DIM, 1);
-    text(x2, 'v1.0', 8 + textW('YF.BIOS') + 6, 8, C_DIM, 1);
-    for (let i = 0; i < done; i++) {
-      const lineOk = el > (i + 1) * BOOT_STEP + 120;
-      text(x2, BOOT_LINES[i].slice(0, 21), 8, 22 + i * 9, lineOk ? C_MID : C_DIM, 1);
-      const ok = BOOT_LINES[i].slice(-4);
-      text(x2, ok, 8 + 22 * 4, 22 + i * 9, lineOk ? C_HI : C_DIM, 1);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && shell!.mode === 'splash' && !raf) {
+      lastFrame = performance.now();
+      raf = requestAnimationFrame(loop);
     }
-    /* block progress bar */
-    const total = BOOT_LINES.length * BOOT_STEP + 200;
-    const blocks = Math.round(Math.min(1, el / total) * 12);
-    for (let b = 0; b < 12; b++) {
-      x2.fillStyle = b < blocks ? C_LIME : '#07240d';
-      x2.fillRect(8 + b * 8, 132, 6, 6);
-    }
-    text(x2, 'D=DEBUG', 8 + 12 * 8 + 8, 133, '#07240d', 1);
-    x2.restore();
-    if (el >= total) setMode('idle');
-  }
-
-  function drawIdle(now: number) {
-    frame();
-    /* pixel logo: YF> in big blocks */
-    text(x2, 'YF', 10, 12, C_LIME, 3);
-    text(x2, '>_', 10 + textW('YF', 3) + 8, 22, C_MID, 2);
-    /* prompt — blinks at ~1.1 Hz unless reduced */
-    const on = reduced || Math.floor(now / 450) % 2 === 0;
-    text(x2, 'PRESS ANY KEY', 10, 52, on ? C_HI : C_DIM, 1);
-    text(x2, 'ENTER PLAYS · ESC CLOSES', 10, 62, C_DIM, 1);
-    /* telemetry sparklines — real data, tiny */
-    spark(10, 78, 105, 30, shell!.msSeries, 60, 'MS', C_MID);
-    spark(125, 78, 105, 30, shell!.scrSeries, 1, 'SCR', C_LIME);
-    /* status line */
-    text(x2, 'SND OFF · HI ' + (hiText() || '0'), 10, 136, C_DIM, 1);
-    x2.restore();
-  }
-
-  function hiText(): string {
-    try {
-      const raw = localStorage.getItem('sr.scores.v2');
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) && arr[0] ? String(arr[0].score ?? 0) : '0';
-    } catch { return '0'; }
-  }
-
-  function spark(sx: number, sy: number, w: number, h: number, data: number[], max: number, label: string, color: string) {
-    x2.fillStyle = '#07240d';
-    x2.fillRect(sx, sy, w, h);
-    x2.fillStyle = '#0f7a2a';
-    for (let gy = sy + 4; gy < sy + h - 3; gy += 5) x2.fillRect(sx + 2, gy, w - 4, 1);
-    if (data.length > 1) {
-      const px = Math.max(1, Math.floor((w - 4) / 48));
-      x2.fillStyle = color;
-      for (let i = 0; i < data.length; i++) {
-        const v = Math.min(1, data[i] / max);
-        x2.fillRect(sx + 2 + i * px, sy + h - 3 - v * (h - 8), Math.max(1, px - 1), 2);
-      }
-    }
-    text(x2, label, sx + 3, sy + 2, C_HI, 1);
-  }
+  });
 
   /* ---------- chrome: button / drag / fullscreen / resize / sound ---------- */
   btn.addEventListener('click', () => (shell!.mode === 'closed' ? open() : close()));
   win.querySelector('[data-cli-close]')?.addEventListener('click', () => close());
+  screen.addEventListener('click', () => { if (shell!.mode === 'splash') setMode('boot'); });
 
   const drag = win.querySelector<HTMLElement>('[data-cli-drag]')!;
+  let dragged = false;
+  let userSized = false;
+
+  /* ---------- placement: BESIDE the bio column (desktop) ----------
+     The window opens to the left of the text it belongs to: top level with
+     FROM, bottom level with the button. Dragging or the resize grip hand
+     the geometry to the visitor; fullscreen and phones keep their CSS. */
+  const desk = matchMedia('(min-width: 900px)');
+  const col = (root.closest('.hero-c1') as HTMLElement | null) ?? root.parentElement ?? root;
+  function place() {
+    if (!desk.matches) {
+      win.classList.remove('is-beside');
+      return;
+    }
+    if (!shell || shell.mode === 'closed' || dragged || shell.fs) return;
+    const c = col.getBoundingClientRect();
+    const gap = Math.max(12, Math.min(24, innerWidth * 0.009));
+    const edge = 16;
+    if (!userSized) {
+      const w = Math.max(320, Math.min(560, innerWidth * 0.32, c.left - gap - edge));
+      win.style.setProperty('--cli-w', Math.round(w) + 'px');
+    }
+    const top = Math.max(8, Math.round(c.top - 8));
+    win.style.setProperty('--cli-top', top + 'px');
+    win.classList.add('is-beside');
+    if (!userSized && shell.mode !== 'game') {
+      const chromeH = win.getBoundingClientRect().height - screen.getBoundingClientRect().height;
+      const want = c.bottom - top - chromeH;
+      win.style.setProperty('--cli-screen-h', Math.round(Math.max(260, Math.min(460, want))) + 'px');
+    }
+    const r = win.getBoundingClientRect();
+    win.style.setProperty('--cli-left', Math.max(edge, Math.round(c.left - gap - r.width)) + 'px');
+    /* taller than the room below (game mode): slide up, never off-screen */
+    if (r.bottom > innerHeight - 8) win.style.setProperty('--cli-top', Math.max(8, Math.round(innerHeight - 8 - r.height)) + 'px');
+  }
+  addEventListener('resize', () => place());
   drag.addEventListener('pointerdown', (e) => {
     if ((e.target as HTMLElement).closest('button')) return;
     if (matchMedia('(max-width: 899px)').matches || shell!.fs) return;
@@ -338,10 +324,10 @@ export function mountCli() {
     const move = (ev: PointerEvent) => {
       const x = Math.max(8, Math.min(innerWidth - r.width - 8, ev.clientX - ox));
       const y = Math.max(8, Math.min(innerHeight - r.height - 8, ev.clientY - oy));
-      if (!shell!.dragged) {
+      if (!dragged) {
         win.style.right = 'auto';
         win.style.bottom = 'auto';
-        shell!.dragged = true;
+        dragged = true;
       }
       win.style.left = x + 'px';
       win.style.top = y + 'px';
@@ -371,15 +357,14 @@ export function mountCli() {
       });
     }
   });
-  const syncFs = () => {
+  document.addEventListener('fullscreenchange', () => {
     const on = document.fullscreenElement === win;
     shell!.fs = on;
     win.classList.toggle('is-fs', on);
     fsBtn.setAttribute('aria-pressed', String(on));
-  };
-  document.addEventListener('fullscreenchange', syncFs);
+  });
   /* when the container box changes (fs enter/exit, resize), the game
-       canvas re-fits — the host owns fitCanvas, ping it via a hook */
+     canvas re-fits — the host owns fitCanvas, ping it via a hook */
   new ResizeObserver(() => {
     (window as unknown as { __cliRefit?: () => void }).__cliRefit?.();
   }).observe(win);
@@ -389,14 +374,19 @@ export function mountCli() {
   rz.addEventListener('pointerdown', (e) => {
     if (matchMedia('(max-width: 899px)').matches || shell!.fs) return;
     e.preventDefault();
+    userSized = true;
     const r = win.getBoundingClientRect();
     const sx = e.clientX, sy = e.clientY, sw = r.width, sh = r.height;
+    /* titlebar + footer height, measured ONCE — re-reading the screen
+       while it grows compounds the delta and the window runs away */
+    const chrome = r.height - screen.getBoundingClientRect().height;
     rz.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
-      const w = Math.max(320, Math.min(innerWidth - 16, sw + ev.clientX - sx));
-      const h = Math.max(300, Math.min(innerHeight - 16, sh + ev.clientY - sy));
+      const w = Math.max(360, Math.min(innerWidth - 16, sw + ev.clientX - sx));
+      const h = Math.max(320, Math.min(innerHeight - 16, sh + ev.clientY - sy));
       win.style.width = w + 'px';
-      win.style.height = h + 'px';
+      /* a variable, not an inline height: game mode's height:auto wins */
+      win.style.setProperty('--cli-screen-h', Math.max(220, h - chrome) + 'px');
     };
     const up = () => {
       rz.releasePointerCapture(e.pointerId);
@@ -412,29 +402,39 @@ export function mountCli() {
   sndBtn.addEventListener('click', () => {
     document.querySelector<HTMLButtonElement>('[data-sound-btn]')?.click();
   });
+  const siteSnd = document.querySelector('[data-sound-btn]');
   const syncSnd = () => {
-    const on = document.querySelector('[data-sound-btn]')?.getAttribute('aria-checked') === 'true';
+    const on = siteSnd?.getAttribute('aria-checked') === 'true';
     sndBtn.setAttribute('aria-pressed', String(on));
     sndBtn.classList.toggle('is-on', !!on);
   };
-  new MutationObserver(syncSnd).observe(
-    document.querySelector('[data-sound-btn]')!,
-    { attributes: true, attributeFilter: ['aria-checked'] },
-  );
+  if (siteSnd) new MutationObserver(syncSnd).observe(siteSnd, { attributes: true, attributeFilter: ['aria-checked'] });
   syncSnd();
 
-  /* keyboard routing — installed only while the window is open */
+  /* keyboard routing for splash / boot / game. The shell input owns its
+     own keys (cli-term stops them before they get here). */
   const onKey = (e: KeyboardEvent) => {
-    if (shell!.mode === 'closed') return;
+    const m = shell!.mode;
+    if (m === 'closed') return;
     if ((e.target as HTMLElement)?.closest?.('input,textarea')) return;
-    if (shell!.mode === 'boot') {
-      setMode('idle');
+    if (m === 'splash') {
+      if (e.key === 'Escape') { close(); return; }
+      if (NOT_A_TRIGGER.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      setMode('boot');
       return;
     }
-    if (shell!.mode === 'idle') {
+    if (m === 'boot') {
+      if (NOT_A_TRIGGER.has(e.key) && e.key !== 'Escape') return;
+      e.preventDefault();
+      if (e.key === 'd' || e.key === 'D') { debugMode = !!boot?.debug(); return; }
+      boot?.skip();
+      return;
+    }
+    if (m === 'shell' || m === 'ask') {
+      /* focus drifted off the input (clicked the chrome): bring it back */
       if (e.key === 'Escape') { close(); return; }
-      /* the game will capture its own keyboard; only ENTER is ours here */
-      if (e.key === 'Enter') { e.preventDefault(); toGame(); }
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) term?.enter(m);
       return;
     }
     /* game mode: the host owns keys; ESC outside focus still closes us.
@@ -455,7 +455,7 @@ export function mountCli() {
     'scroll',
     () => {
       if (shell!.mode === 'closed') return;
-      const fb = (window as unknown as { __flipbook?: { progress: () => number } }).__flipbook;
+      const fb = flip();
       if (fb && fb.progress() > HERO_END) close(true);
     },
     { passive: true },
@@ -467,6 +467,11 @@ export function mountCli() {
     open: () => open(),
     close: () => close(),
     fs: () => shell!.fs,
+    lines: () => term?.lines() ?? [],
+    typing: () => term?.typing() ?? false,
+    flush: () => term?.flush(),
+    warm: () => { bootedOnce = true; },
+    run: (line: string) => term?.submit(line),
     rect: () => {
       const r = win.getBoundingClientRect();
       return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };

@@ -25,3 +25,6 @@ Thumbs.db
 CV Yuri Ferreira_EN.pdf
 evidence/wheels/
 depositphotos_*.mp4
+
+# unit test bundles
+.cache/
