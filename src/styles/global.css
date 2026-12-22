@@ -1180,7 +1180,11 @@
   }
   .hero-name-block { margin-top: max(16px, 1.2vh); }
   /* deterministic text gaps (≥12px rule) — CSS, not arbitrary utilities */
-  .bio-body > p + p { margin-top: max(14px, 1.6vh); }
+  .hero-quote + .hero-quote { margin-top: max(14px, 2.4vh); }
+  .hero-quote [data-mark] { font-style: normal; color: var(--color-lime); }
+  .hero-quote[data-tone='violet'] [data-mark] { font-style: italic; color: var(--color-violet); }
+  /* the first quote leads */
+  .hero-quote:first-child p { font-size: 1.5em; line-height: 1.22; letter-spacing: -0.01em; color: var(--color-ink, #f5f0eb); }
   .hero-tags { gap: 14px; }
   /* FERREIRA offset = exactly one column (via the same gap math) */
   .hero-ferreira { margin-left: calc((100% - 11 * var(--col-gap)) / 12 + var(--col-gap)); }
@@ -1710,7 +1714,15 @@
   /* short viewports: the sacrifice ladder (spec §5) — paragraph first,
      then the nav-band offset and paddings give back height */
   .zone-b { margin-top: calc(var(--gutter) + 3.4em); }
-  .hero-intro { padding-top: 2vh; overflow: clip; }
+  .hero-intro { padding-top: 2vh; overflow: clip; overflow-clip-margin: 24px; } /* margin: room for the button's ring on phones */
+  @media (min-width: 901px) {
+    /* the quotes + button column may run past the zone: beside the name the
+       right side is empty. Clipping it hid the button on laptop screens.
+       Only the photo column still needs the clip. */
+    .hero-intro { overflow: visible; }
+    .hero-c1 { position: relative; z-index: 2; }
+    .hero-c3 { overflow: clip; overflow-clip-margin: 6px; }
+  }
   .bio-avail { margin-top: 3vh; }
   /* portrait stack: photo flexes to whatever height the intro zone has
      left after caption + tags — top-anchored, never clipped, capped at
@@ -2322,9 +2334,54 @@
   }
 
   /* ---------- YF.CLI — the single CRT window in the hero ---------- */
-  .cli-btn {
+  /* the box around the button: its light, ring and ghost cursor (cli-cta.ts
+     drives the vars; at rest everything is invisible) */
+  .cli-invite {
+    --cut: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    /* the same shape as a 1px line, diagonals included */
+    --cut-line: polygon(evenodd,
+      0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px), 0 0,
+      1px 1px, 1px calc(100% - 10.4px), 10.4px calc(100% - 1px), calc(100% - 1px) calc(100% - 1px), calc(100% - 1px) 10.4px, calc(100% - 10.4px) 1px, 1px 1px);
+    position: relative;
     display: inline-block;
+    vertical-align: top;
     margin-top: 1.8vh;
+  }
+  .cli-invite__key { position: relative; transform: translateY(calc(var(--press, 0) * 5px)); }
+  .cli-invite__key:active { transform: translateY(4px); }
+  .cli-invite__led { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: var(--cut); pointer-events: none; }
+  .cli-invite__ring,
+  .cli-invite__ghost { position: absolute; pointer-events: none; }
+  .cli-invite__ring {
+    inset: 0;
+    background: var(--color-lime);
+    clip-path: var(--cut-line);
+    opacity: calc((1 - var(--ring, 0)) * min(1, var(--ring, 0) * 30) * 0.9);
+    transform: scale(calc(1 + var(--ring, 0) * 0.1), calc(1 + var(--ring, 0) * 0.45));
+  }
+  .cli-invite__ghost {
+    left: 86%;
+    top: 66%;
+    width: 21px;
+    opacity: var(--ghost, 0);
+    transform: translate(calc((1 - var(--travel, 0)) * 84px), calc((1 - var(--travel, 0)) * 30px + var(--press, 0) * 5px));
+  }
+  .cli-invite__ghost svg { display: block; width: 100%; height: auto; }
+  /* hover glow and keyboard ring live on the wrapper: the button's own
+     shadow and outline are eaten by its cut corners */
+  .cli-invite__key { transition: filter 0.18s ease-out; }
+  .cli-invite__key:has(.cli-btn:is(:hover, :focus-visible)) {
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--color-lime) 60%, transparent)) drop-shadow(0 0 22px color-mix(in srgb, var(--color-lime) 35%, transparent));
+  }
+  .cli-invite:has(.cli-btn:focus-visible) .cli-invite__ring { opacity: 1; inset: -5px; transform: none; }
+  /* touch: a fingertip instead of a mouse pointer */
+  @media (pointer: coarse) {
+    .cli-invite__ghost { width: 34px; height: 34px; margin: -17px 0 0 -17px; border: 2px solid var(--color-ink, #f5f0eb); border-radius: 50%; background: rgb(245 240 235 / 0.28); }
+    .cli-invite__ghost svg { display: none; }
+  }
+  .cli-btn {
+    position: relative;
+    display: inline-block;
     /* BIG: 56px desktop / 52px mobile, font ≥18px, pad-x ≥32px — px
        units because the fluid root makes rem collapse on phones */
     padding: 16px 34px;
@@ -2332,8 +2389,8 @@
     font-weight: 600;
     color: var(--color-lime);
     background: transparent;
-    border: 1px solid color-mix(in srgb, var(--color-lime) 55%, transparent);
-    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    border: 1px solid transparent; /* the line is ::before: a CSS border loses the cut corners */
+    clip-path: var(--cut);
     letter-spacing: 0.16em;
     text-transform: uppercase;
     min-height: 56px;
@@ -2350,7 +2407,14 @@
     outline: 2px solid var(--color-lime);
     outline-offset: 3px;
   }
-  .cli-btn:active { transform: translateY(1px); }
+  .cli-btn::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    background: color-mix(in srgb, var(--color-lime) 70%, transparent);
+    clip-path: var(--cut-line);
+    pointer-events: none;
+  }
   /* label = one cell per character (cli-btn.ts): the real glyph stays in
      the cell, transparent while it is noise, so the button never resizes */
   .cli-btn { --ink: var(--color-lime); }
@@ -2358,6 +2422,7 @@
   .cli-btn:focus-visible { --ink: var(--void, #070210); }
   .cli-btn__ch { position: relative; display: inline-block; white-space: pre; }
   .cli-btn__ch:is(.is-nz, .is-scr, .is-blank) { color: transparent; }
+  .cli-btn__ch.is-lit { color: #070210; }
   .cli-btn__ch.is-nz::before {
     content: '';
     position: absolute;
@@ -2381,6 +2446,7 @@
     box-shadow: inset 0 0 18px color-mix(in srgb, var(--color-lime) 10%, transparent);
   }
   @media (max-width: 899px) {
+    .cli-invite { display: block; }
     .cli-btn {
       min-height: 52px;
       font-size: 18px;

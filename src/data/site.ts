@@ -18,16 +18,39 @@ export const site = {
   copyright: '@2026 by Yuri Ferreira Paulo',
 };
 
-/* Hero bio — placeholder voice, same structural roles as the reference */
+/* Hero quotes — people who built the field, on inventing the future.
+   The first one leads (largest). `mark` = the highlighted words.
+   `source` is where the wording was checked: add none without one.
+   `author` and `year` are a record only: Yuri wants no names on the page. */
+export interface HeroQuote {
+  text: (string | { mark: string })[];
+  author: string;
+  year: number;
+  tone: 'lime' | 'violet';
+  source: string;
+}
+export const heroQuotes: HeroQuote[] = [
+  {
+    text: ['The best way to predict the future is to ', { mark: 'invent it.' }],
+    author: 'Alan Kay', year: 1971, tone: 'lime',
+    source: 'https://quoteinvestigator.com/2012/09/27/invent-the-future/',
+  },
+  {
+    text: ['We can only see a short distance ahead, but we can see ', { mark: 'plenty there' }, ' that needs to be done.'],
+    author: 'Alan Turing', year: 1950, tone: 'violet',
+    source: 'https://courses.cs.umbc.edu/471/papers/turing.pdf',
+  },
+  {
+    text: ['A new, a vast, and a ', { mark: 'powerful language' }, ' is developed for the future use of analysis…'],
+    author: 'Ada Lovelace', year: 1843, tone: 'violet',
+    source: 'https://www.fourmilab.ch/babbage/sketch.html',
+  },
+];
+
 export const bio = {
-  lead: 'from',
-  lines: [
-    { text: "I'm a developer who treats code as a visual medium — the browser is my canvas, and every interaction is a brushstroke.", highlight: ['code', 'visual', 'medium'] },
-    { text: "Nothing holds my attention like the space where engineering meets graphic art. That's where I work.", highlight: ['engineering', 'graphic', 'art'] },
-    { text: 'If I ever cash out, I open a studio-lab where young builders prototype the ideas nobody will fund yet.', highlight: ['studio-lab'] },
-  ],
+  lead: 'on the future',
   tags: ['full-stack engineer', 'a human', 'of coffee & side projects'],
-  available: 'open to select work — 2026',
+  available: 'open to work — 2026',
 };
 
 /* Odometer stats */

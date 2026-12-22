@@ -11,7 +11,7 @@
     "preview:static": "npm run build:static && astro preview",
     "og": "node scripts/generate-og.mjs",
     "astro": "astro",
-    "test:cli": "esbuild scripts/tests/cli-commands.test.ts scripts/tests/load-progress.test.ts scripts/tests/timeline.test.ts scripts/tests/gallery.test.ts --bundle --platform=node --format=esm --outdir=.cache/tests --out-extension:.js=.mjs --log-level=warning --external:sharp && node --test .cache/tests/cli-commands.test.mjs .cache/tests/load-progress.test.mjs .cache/tests/timeline.test.mjs .cache/tests/gallery.test.mjs"
+    "test:cli": "esbuild scripts/tests/cli-commands.test.ts scripts/tests/load-progress.test.ts scripts/tests/timeline.test.ts scripts/tests/gallery.test.ts scripts/tests/cta.test.ts --bundle --platform=node --format=esm --outdir=.cache/tests --out-extension:.js=.mjs --log-level=warning --external:sharp && node --test .cache/tests/cli-commands.test.mjs .cache/tests/load-progress.test.mjs .cache/tests/timeline.test.mjs .cache/tests/gallery.test.mjs .cache/tests/cta.test.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^6.0.6",

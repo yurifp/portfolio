@@ -1,5 +1,5 @@
 ---
-import { site, bio } from '../data/site';
+import { site, bio, heroQuotes } from '../data/site';
 import CliWindow from './CliWindow.astro';
 
 /* contact split across the column grid, reference-style */
@@ -35,15 +35,17 @@ const phoneCols = ['+55', '71', '99', 'XXX', 'XXXX'];
 
       <!-- C1 -->
       <div class="hero-c1" data-choreo="bio">
-        <!-- red square = inline bullet of FROM, same line -->
+        <!-- red square = inline bullet of the label, same line -->
         <p class="mono-tiny flex items-center" style="color: var(--color-lime); gap: 12px;" data-fade data-delay={0.15}>
           <span class="inline-block w-[8px] h-[8px] bg-ember shrink-0" aria-hidden="true"></span>
           <span>{bio.lead}</span>
         </p>
         <div class="bio-body mt-[2vh]">
-          <p data-split="words">{'I\'m a developer who treats code as a visual — the browser is my canvas.'}</p>
-          <p data-split="words">{'Nothing holds my attention like the space where engineering meets '}<em class="italic" style="color: var(--color-violet);">{'graphic art.'}</em></p>
-          <p data-split="words">{'If I ever cash out, I open a '}<span style="color: var(--color-lime);">{'<studio-lab/>'}</span>{' where young builders prototype the ideas nobody will fund yet.'}</p>
+          {heroQuotes.map((q) => (
+            <blockquote class="hero-quote" data-hero-quote data-tone={q.tone} cite={q.source}>
+              <p>{q.text.map((part) => (typeof part === 'string' ? part : <em data-mark>{part.mark}</em>))}</p>
+            </blockquote>
+          ))}
         </div>
         <p class="mono-tiny bio-avail" style="color: var(--color-lime);" data-avail data-fade data-delay={0.45}>{bio.available}</p>
         <CliWindow />

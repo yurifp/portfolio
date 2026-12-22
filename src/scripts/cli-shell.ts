@@ -12,6 +12,7 @@ import { gsap } from 'gsap';
 import { sceneStart, sceneLen } from './scenes';
 import { createSplash, type SplashData } from './cli-splash';
 import { createBtnLabel } from './cli-btn';
+import { mountCta, type CtaHandle } from './cli-cta';
 import { runBoot, type BootHandle } from './cli-boot';
 
 export type Mode = 'closed' | 'splash' | 'boot' | 'shell' | 'ask' | 'game';
@@ -112,10 +113,15 @@ export function mountCli() {
      visitor sees it resolve (behind the curtain it would play unseen) */
   const label = createBtnLabel(btn, reduced);
   label.load('OPEN TERMINAL >_');
+  let cta: CtaHandle | null = null;
   const entered = () => {
     if (shell?.mode && shell.mode !== 'closed') return;
     label.load('OPEN TERMINAL >_');
-    void label.resolve();
+    void label.resolve().then(() => {
+      /* the label is readable: from here a ghost cursor may invite the click */
+      const box = root.querySelector<HTMLElement>('[data-cta]');
+      if (!reduced && box && shell!.mode === 'closed') cta = mountCta(box, btn, () => shell!.mode === 'closed' && label.state() === 'ready');
+    });
   };
   if (document.body.dataset.ready === 'true') entered();
   else addEventListener('field:ready', entered, { once: true });
@@ -150,6 +156,7 @@ export function mountCli() {
 
   function open() {
     if (shell!.mode !== 'closed') return;
+    cta?.end(); /* invitation accepted */
     win.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
     label.set('CLOSE TERMINAL ×');
@@ -305,7 +312,7 @@ export function mountCli() {
     if (!userSized && shell.mode !== 'game') {
       const chromeH = win.getBoundingClientRect().height - screen.getBoundingClientRect().height;
       const want = c.bottom - top - chromeH;
-      win.style.setProperty('--cli-screen-h', Math.round(Math.max(260, Math.min(460, want))) + 'px');
+      win.style.setProperty('--cli-screen-h', Math.round(Math.max(260, Math.min(560, want))) + 'px');
     }
     const r = win.getBoundingClientRect();
     win.style.setProperty('--cli-left', Math.max(edge, Math.round(c.left - gap - r.width)) + 'px');

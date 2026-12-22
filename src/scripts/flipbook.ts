@@ -167,7 +167,7 @@ export function initFlipbook() {
     tl.to(heroNameChars, { yPercent: -130, stagger: hD(0.02), duration: hD(0.05) }, H(0.05));
   }
   tl.to('[data-flip-frame="hero"] [data-choreo="bio"] p, [data-flip-frame="hero"] [data-choreo="bio"] .mono-tiny',
-    { yPercent: -120, opacity: 0, stagger: hD(0.012), duration: hD(0.05) }, H(0.04))
+    { yPercent: -120, opacity: 0, stagger: { amount: hD(0.048) }, duration: hD(0.05) }, H(0.04))
     .to('[data-choreo="portrait"]', { yPercent: -26, scale: 0.92, opacity: 0, duration: hD(0.05) }, H(0.05))
     .to('[data-choreo="br"]', { yPercent: -40, opacity: 0, duration: hD(0.05) }, H(0.045))
     .to('#about [data-choreo="meta"]', { opacity: 0, duration: hD(0.03) }, H(0.04))

@@ -6,14 +6,25 @@
 */
 ---
 <div class="cli-root" data-cli-root>
-  <button
-    class="cli-btn"
-    data-cli-btn
-    data-sfx
-    aria-expanded="false"
-    aria-controls="yf-cli"
-    type="button"
-  >OPEN TERMINAL &gt;_</button>
+  <!-- the button and its invitation (scripts/cli-cta.ts): LED light under
+       the label, a ring and a ghost cursor around it — all decorative -->
+  <div class="cli-invite" data-cta>
+    <div class="cli-invite__key">
+      <canvas class="cli-invite__led" data-cta-led aria-hidden="true"></canvas>
+      <button
+        class="cli-btn"
+        data-cli-btn
+        data-sfx
+        aria-expanded="false"
+        aria-controls="yf-cli"
+        type="button"
+      >OPEN TERMINAL &gt;_</button>
+    </div>
+    <span class="cli-invite__ring" data-cta-ring aria-hidden="true"></span>
+    <span class="cli-invite__ghost" data-cta-ghost aria-hidden="true">
+      <svg viewBox="0 0 13 19" shape-rendering="crispEdges"><path d="M0 0h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v2H8v2h1v2h1v2H9v1H7v-1H6v-2H5v-2H4v1H3v1H2v1H0z" fill="#070210"/><path d="M1 2h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H7v2h1v2h1v2H7v-2H6v-2H5v-2H4v1H3v1H2v1H1z" fill="#f5f0eb"/></svg>
+    </span>
+  </div>
 
   <section
     class="cli-window"
